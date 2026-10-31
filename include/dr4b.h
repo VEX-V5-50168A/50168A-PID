@@ -152,7 +152,7 @@ struct Dr4bTopAlert {
 
 void dr4b_init();                     // Call once at startup with the lift fully down.
 void dr4b_driver(bool up, bool down); // Call every driver loop: up = R1, down = L1.
-void dr4b_hold();                     // Hold the current height (also cancels an automatic move).
+void dr4b_hold();                     // Stop the lift: brake mid-air, coast on the bottom stop (also cancels an automatic move).
 double dr4b_angle();                  // Current bar angle in degrees.
 double dr4b_temperature();            // Hotter lift motor in deg C. V5 motors cut power from about 55 C.
 

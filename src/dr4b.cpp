@@ -29,7 +29,7 @@ double dr4b_speed_pct() {
 } // namespace
 
 void dr4b_init() {
-  dr4b_motors.setStopping(hold);
+  dr4b_motors.setStopping(hold); // Only auton moves (dr4b_move_to) end in hold; see dr4b_hold().
   dr4b_motors.setTimeout(3, sec); // A jammed lift cannot freeze a waiting dr4b_move_to().
   dr4b_motors.setPosition(0, deg);
   dr4b_hold();
@@ -48,8 +48,9 @@ double dr4b_temperature() {
 }
 
 void dr4b_hold() {
-  // On the bottom stop the motors coast: holding there only presses into the stop and heats them.
-  dr4b_motors.stop(dr4b_angle() <= dr4b_rest_deg ? coast : hold);
+  // Mid-air the motors brake: unlike hold they draw no current, so they cannot overheat while the
+  // lift waits, but a heavy lift may sag slowly (rubber bands fix that). On the bottom stop they coast.
+  dr4b_motors.stop(dr4b_angle() <= dr4b_rest_deg ? coast : brake);
   moving = false;
   seeking_top = false;
   seeking_bottom = false;
@@ -71,7 +72,7 @@ double dr4b_motor_angle(int which) {
 
 void dr4b_bench(int which, bool up, bool down) {
   if (which != bench_which) {
-    dr4b_hold(); // A new choice starts from both motors holding...
+    dr4b_hold(); // A new choice starts from both motors braking...
     if (which == 1) rotation_bar2.stop(coast); // ...then releases the motor that is not selected.
     if (which == 2) rotation_bar.stop(coast);
     bench_which = which;
@@ -82,11 +83,11 @@ void dr4b_bench(int which, bool up, bool down) {
   const double speed = dr4b_driver_speed(up, down, angle, slow);
   if (which == 0) {
     if (speed != 0) dr4b_motors.spin(forward, speed, velocityUnits::pct);
-    else if (moving) dr4b_motors.stop(hold);
+    else if (moving) dr4b_motors.stop(brake);
   } else {
     motor& selected = which == 1 ? rotation_bar : rotation_bar2;
     if (speed != 0) selected.spin(forward, speed, velocityUnits::pct);
-    else if (moving) selected.stop(hold);
+    else if (moving) selected.stop(brake);
   }
   moving = speed != 0;
 }

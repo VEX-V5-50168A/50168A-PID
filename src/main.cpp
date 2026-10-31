@@ -97,7 +97,7 @@ void usercontrol() {
       if (!paused_here) {
         chassis.drive_stop(coast);
         float_intake.stop(brake);
-        dr4b_hold(); // Hold the lift's height so it cannot drop during calibration.
+        dr4b_hold(); // Brake the lift so it stays (about) at its height during calibration.
         paused_here = true;
       }
       calibration_driver_paused = true;
@@ -123,7 +123,7 @@ void usercontrol() {
     last_l2 = l2;
     last_r2 = r2;
 
-    // Hold R1 to raise the DR4B and L1 to lower it. Release to hold the height.
+    // Hold R1 to raise the DR4B and L1 to lower it. Release to brake at that height.
     // It stops at 0 (the power-on bottom) and at dr4b_settings.top_deg once that is set.
     // Double-click R1 to go all the way up, or L1 all the way down; any new press cancels.
     dr4b_driver(Controller.ButtonR1.pressing(), Controller.ButtonL1.pressing());

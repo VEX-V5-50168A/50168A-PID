@@ -93,7 +93,7 @@ The six legacy High Stakes routines marked `HS` remain migration references and 
   it does not add a time-based acceleration ramp. Auton PID and the Up quick turn
   keep their existing output behavior.
 - L2 toggles Grab, and R2 toggles Doinker. Holding a button toggles only once.
-- Hold R1 to raise the DR4B and L1 to lower it. Releasing (or pressing both) holds the current height.
+- Hold R1 to raise the DR4B and L1 to lower it. Releasing (or pressing both) brakes at the current height.
 - Double-click R1 to send the DR4B all the way up, or L1 all the way down. It keeps going after you let go;
   pressing R1 or L1 again cancels it and gives you manual control.
 - Hold A to intake and B to reverse the intake; releasing both stops it.
@@ -126,8 +126,10 @@ lift is lowered onto its bottom stop (see "Slowing down and re-zeroing" below).
    R1 then stops at that angle, and the controller buzzes once as the lift arrives. It buzzes again only after the
    lift has been lowered more than 10 degrees, so wobbling at the top does not keep buzzing. For a longer buzz,
    change `Controller.rumble(".")` in `src/main.cpp` to `"-"`.
-4. Releasing R1/L1 uses the motor's `hold` mode, so the lift keeps its height. If it slowly sags or the motors get hot
-   while holding, the lift needs rubber bands to carry its weight.
+4. Releasing R1/L1 uses the motor's `brake` mode mid-air and `coast` on the bottom stop, so the motors draw no current
+   while the lift waits and cannot overheat. Brake does not actively hold the height: if the lift slowly sags, add rubber
+   bands to carry its weight. Raising that stalls for 0.5 s (mechanical top or a jam) stops pushing until R1 is released.
+   The controller screen shows the hotter lift motor's temperature; V5 motors cut power from about 55 C.
 
 **Slowing down and re-zeroing.** The program checks the lift every 20 ms, so at full speed it used to run
 10–20 motor degrees past a limit before stopping, and gear backlash and flex made the reading go below 0 after a
@@ -157,7 +159,7 @@ checking motor directions or gearing on the bench.
 - The page shows each motor's own bar angle and their average. If the two motors read very differently, one side
   is slipping or was plugged in after startup.
 - Opening the page pauses driver control, like calibration; Up/Down work once the driver loop has stopped.
-  **Menu** holds the lift with both motors and gives control back to the controller.
+  **Menu** brakes the lift with both motors and gives control back to the controller.
 - Motors only move while the robot is enabled. If the page shows **Disabled?** and the lift does not move,
   unplug any competition switch / field cable from the controller (or set the switch to Enable) and run the
   program again. If the drive moves with the controller, the robot is enabled and the warning can be ignored.
@@ -249,7 +251,7 @@ in standalone driver mode without field control/a competition switch**. In stand
 mode, entering calibration pauses driving and mechanism controls and releases the
 drive brakes for hand-pushed measurements. Wait for **Start** to appear before
 moving the robot; it appears after any active driver loop acknowledges the pause.
-Returning to **Menu** resumes driver control. Calibration never drives the motors; the DR4B only holds its height so it cannot drop.
+Returning to **Menu** resumes driver control. Calibration never drives the motors; the DR4B only brakes so it stays (about) at its height.
 Selecting a calibration entry and starting autonomous
 commands no route; driver controls remain normal. Switching tabs, returning to
 the menu, or starting an enabled match/practice autonomous discards the measurement. A held touch only
