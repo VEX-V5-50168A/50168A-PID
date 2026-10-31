@@ -16,7 +16,7 @@ motor RM(PORT6, ratio18_1, false);
 motor RB(PORT20, ratio6_1, false);
 
 // DR4B lift: two motors, mounted mirrored on the left and right, so their directions are opposite.
-// Both must raise the lift on R1, or they fight each other. Test each one alone first (see README).
+// Both must raise the lift on R1, or they fight each other. Test each one alone first.
 // Power on with the lift fully down.
 motor rotation_bar(PORT1, ratio18_1, false);
 motor rotation_bar2(PORT10, ratio18_1, true);
@@ -42,7 +42,6 @@ const Dr4bSettings dr4b_settings = {
 motor float_intake(PORT18, ratio18_1, true);
 digital_out Grab(Brain.ThreeWirePort.A);
 digital_out Rotate(Brain.ThreeWirePort.B);
-limit limit_switch(Brain.ThreeWirePort.H); // Press once before a match to select the next auton.
 
 // Replace these with repeated, physically measured calibration results.
 const CalibrationConfig calibration_config = {

@@ -8,5 +8,5 @@ extern motor LF, LM, LB, RF, RM, RB;
 extern motor rotation_bar, rotation_bar2, float_intake; // rotation_bar/rotation_bar2 drive the DR4B lift.
 extern motor_group dr4b_motors; // Both DR4B motors.
 extern digital_out Grab, Rotate;
-extern limit limit_switch;
+// extern limit limit_switch;
 void vexcodeInit();

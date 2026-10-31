@@ -121,7 +121,7 @@ void usercontrol() {
     if (l2 && !last_l2) Grab.set(!Grab.value());
     if (r2 && !last_r2) Rotate.set(!Rotate.value());
     last_l2 = l2;
-    last_r2 = r2;
+    last_r2 = r2; 
 
     // Hold R1 to raise the DR4B and L1 to lower it. Release to brake at that height.
     // It stops at 0 (the power-on bottom) and at dr4b_settings.top_deg once that is set.
