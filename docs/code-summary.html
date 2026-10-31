@@ -1,0 +1,499 @@
+<title>50168A Code Summary</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:ital,wght@0,400;0,500;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: one US-Letter notebook sheet. Drawing-style title block, match-flow strip,
+   two-column bands (autonomous | field map, controller | driver assists),
+   challenge band, notebook footer. Single paper look on purpose: it is a printed page. */
+:root {
+  --desk: #e4e8ee;
+  --paper: #ffffff;
+  --ink: #18202f;
+  --ink-2: #485264;
+  --ink-3: #7b8495;
+  --rule: #cfd5df;
+  --panel: #f2f4f7;
+  --tile: #eceff3;
+  --red: #c4283a;
+  --red-soft: #fbe8ea;
+  --blue: #2353b0;
+  --blue-soft: #e7edf9;
+  --blank: #fff1b8;
+  --display: "Barlow Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+  --body: "Barlow", "Helvetica Neue", Arial, sans-serif;
+  --mono: "JetBrains Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@page { size: letter; margin: 0.4in; }
+* { box-sizing: border-box; }
+body {
+  background: var(--desk);
+  color: var(--ink);
+  font: 400 8.1pt/1.3 var(--body);
+  padding-block: 28px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.sheet {
+  width: 8.5in;
+  max-width: 100%;
+  margin: 0 auto;
+  background: var(--paper);
+  padding: 0.42in;
+  box-shadow: 0 1px 2px rgba(24, 32, 47, .12), 0 8px 28px rgba(24, 32, 47, .10);
+  display: grid;
+  gap: 0.115in;
+}
+p { margin: 0; }
+strong { font-weight: 600; }
+.mono { font-family: var(--mono); }
+
+/* Title block, like the corner block of an engineering drawing */
+.tb { display: grid; grid-template-columns: 1fr 4.7in; border: 1.5px solid var(--ink); }
+.tb-name { padding: 6px 10px 7px; display: flex; flex-direction: column; justify-content: space-between; gap: 4px; border-right: 1.5px solid var(--ink); min-width: 0; }
+.eyebrow { font: 600 6.3pt/1.25 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--red); }
+h1 { font: 700 25pt/0.92 var(--display); margin: 0; letter-spacing: .005em; text-wrap: balance; }
+.tb-meta { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--rule); margin: 0; }
+.tb-meta > div { background: var(--paper); padding: 3px 7px 4px; min-width: 0; }
+dt { font: 600 5.7pt/1.2 var(--mono); text-transform: uppercase; letter-spacing: .07em; color: var(--ink-3); }
+dd { margin: 2px 0 0; font: 500 8.1pt/1.22 var(--body); }
+
+.blank {
+  display: inline-block;
+  min-width: 2.6em;
+  border-bottom: 1px solid var(--ink);
+  background: var(--blank);
+  padding: 0 3px;
+  line-height: 1.15;
+  outline: none;
+}
+.blank.wide { min-width: 8em; }
+.blank:focus-visible { box-shadow: 0 0 0 2px var(--blue); }
+
+.hw { font-size: 7.4pt; color: var(--ink-2); margin-top: -3px; }
+.hw strong { color: var(--ink); }
+
+/* Section headings */
+h2 {
+  font: 700 10.5pt/1 var(--display);
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  margin: 0 0 5px;
+  padding-bottom: 3px;
+  border-bottom: 1.5px solid var(--ink);
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  text-wrap: balance;
+}
+h2 .src { font: 400 5.9pt/1 var(--mono); letter-spacing: .02em; text-transform: none; color: var(--ink-3); white-space: nowrap; }
+h3 { font: 700 8.8pt/1.1 var(--display); text-transform: uppercase; letter-spacing: .04em; margin: 0 0 3px; }
+
+/* Match flow */
+.flow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; }
+.step { position: relative; border: 1px solid var(--rule); padding: 4px 8px 5px; min-width: 0; }
+.step + .step::before {
+  content: "";
+  position: absolute;
+  left: -10px;
+  top: 50%;
+  width: 0; height: 0;
+  border-left: 6px solid var(--red);
+  border-top: 4.5px solid transparent;
+  border-bottom: 4.5px solid transparent;
+  transform: translateY(-50%);
+}
+.step.mode { background: var(--panel); border: 1.5px solid var(--ink); }
+.when { font: 600 5.8pt/1.2 var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--red); }
+.step h3 { margin: 1px 0 1px; font-size: 9.4pt; }
+.step p { font-size: 7.2pt; line-height: 1.25; color: var(--ink-2); }
+.tag { font: 600 5.6pt/1 var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--paper); background: var(--ink); padding: 2px 4px; margin-left: 4px; vertical-align: 1px; }
+
+/* Two-column bands */
+.band { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 0.2in; }
+.band > section { min-width: 0; }
+
+/* Autonomous decision list */
+.logic { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.logic li { display: grid; grid-template-columns: 15px minmax(0, 1fr); gap: 6px; align-items: start; font-size: 7.7pt; line-height: 1.27; }
+.mk { width: 15px; height: 15px; border-radius: 50%; background: var(--ink); color: var(--paper); font: 600 7pt/15px var(--mono); text-align: center; }
+.mk.q { border-radius: 0; background: var(--red); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.br { display: inline-block; font: 600 6pt/1.4 var(--mono); padding: 0 4px; background: var(--red-soft); color: var(--red); margin: 0 4px 0 3px; }
+.note { color: var(--ink-2); }
+
+.pid { margin-top: 6px; }
+.pseudo {
+  margin: 0;
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  padding: 4px 7px;
+  font: 400 6.7pt/1.4 var(--mono);
+  white-space: pre;
+  overflow-x: auto;
+  color: var(--ink);
+}
+.pseudo .c { color: var(--ink-3); }
+.pseudo .k { color: var(--blue); font-weight: 600; }
+.pid p { margin-top: 3px; font-size: 7.3pt; line-height: 1.27; color: var(--ink-2); }
+.sensors { margin-top: 6px; font-size: 7.2pt; line-height: 1.27; color: var(--ink-2); border-top: 1px solid var(--rule); padding-top: 4px; }
+.sensors strong { color: var(--ink); }
+
+/* Field map */
+.fieldwrap { display: grid; grid-template-columns: 2.08in minmax(0, 1fr); gap: 9px; align-items: start; }
+.fieldwrap svg { width: 100%; height: auto; display: block; }
+.legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: 7.2pt; line-height: 1.25; }
+.legend li { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 5px; align-items: start; }
+.bd { width: 12px; height: 12px; border-radius: 50%; background: var(--blue); color: var(--paper); font: 600 6.4pt/12px var(--mono); text-align: center; }
+.fieldnote { margin-top: 5px; font-size: 7pt; color: var(--ink-2); line-height: 1.27; }
+.fieldnote strong { color: var(--red); }
+.units { margin-top: 5px; font: 400 6.2pt/1.35 var(--mono); color: var(--ink-3); }
+
+svg .fld { fill: var(--tile); stroke: var(--ink); stroke-width: 1.6; }
+svg .grid { stroke: #cdd3dc; stroke-width: .8; fill: none; }
+svg .robot { fill: var(--red-soft); stroke: var(--red); stroke-width: 1.4; }
+svg .chev { fill: none; stroke: var(--red); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+svg .path { fill: none; stroke: var(--blue); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+svg .tip { fill: var(--blue); }
+svg .bdg { fill: var(--blue); }
+svg .bdgt { fill: var(--paper); font: 600 7px var(--mono); }
+svg .cmp { fill: var(--paper); stroke: var(--ink-3); stroke-width: .8; }
+svg .cmpt { fill: var(--ink-2); font: 600 6.6px var(--mono); }
+svg .needle { fill: var(--red); }
+svg .lbl { fill: var(--red); font: 600 6.8px var(--mono); letter-spacing: .04em; }
+svg .wm { fill: var(--ink-3); font: italic 400 9px var(--body); }
+svg .tiny { fill: var(--ink-3); font: 400 6px var(--mono); }
+
+/* Controller diagram */
+.padwrap svg { width: 100%; height: auto; display: block; }
+svg .po { fill: var(--ink); stroke: var(--ink); stroke-width: 3; }
+svg .pf { fill: var(--panel); }
+svg .bump { fill: var(--paper); stroke: var(--ink); stroke-width: 1.2; }
+svg .bumpt { fill: var(--ink); font: 700 7.2px var(--mono); }
+svg .scr { fill: var(--ink); }
+svg .scrt { fill: #bfe0ff; font: 400 6.2px var(--mono); }
+svg .base { fill: var(--paper); stroke: var(--ink-3); stroke-width: 1; }
+svg .cap { fill: var(--ink-2); }
+svg .arr { fill: var(--paper); }
+svg .key { fill: var(--paper); stroke: var(--ink-2); stroke-width: 1; }
+svg .key.on { fill: var(--red); stroke: var(--red); }
+svg .keyt { fill: var(--ink); font: 700 6.4px var(--mono); }
+svg .lead { stroke: var(--ink-3); stroke-width: .8; fill: none; }
+svg .dot { fill: var(--ink); }
+svg .lb { fill: var(--ink); font: 500 10.8px var(--body); }
+svg .lb .k { fill: var(--red); font-weight: 700; }
+svg .lb2 { fill: var(--ink-2); font: 400 9px var(--body); }
+
+/* Driver assists */
+.assists { list-style: none; margin: 0; padding: 0; display: grid; gap: 2.5px; font-size: 7.5pt; line-height: 1.26; }
+.assists li { padding-left: 9px; position: relative; }
+.assists li::before { content: ""; position: absolute; left: 0; top: .5em; width: 4px; height: 4px; background: var(--red); }
+.assists .later { color: var(--ink-3); font-size: 7pt; padding-left: 0; }
+.assists .later::before { display: none; }
+
+/* Challenge */
+.challenge { border: 1.5px solid var(--ink); padding: 5px 9px 6px; }
+.challenge h2 { border-bottom-width: 1px; }
+.ch { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr); gap: 14px; font-size: 7.4pt; line-height: 1.27; }
+.ch > div { min-width: 0; }
+.ch .when { margin-bottom: 2px; }
+.ch ol { margin: 0; padding-left: 13px; }
+.also { margin-top: 4px; padding-top: 3px; border-top: 1px solid var(--rule); font-size: 7.2pt; color: var(--ink-2); }
+.also strong { color: var(--ink); }
+
+/* Footer */
+.foot { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 0.2in; border-top: 1.5px solid var(--ink); padding-top: 6px; font-size: 7.6pt; }
+.foot h3 { font-size: 8.6pt; }
+.files { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; row-gap: 1px; font-size: 7.2pt; }
+.files dt { font: 600 6.6pt/1.35 var(--mono); text-transform: none; letter-spacing: 0; color: var(--blue); }
+.files dd { margin: 0; font: 400 7.2pt/1.35 var(--body); color: var(--ink-2); }
+
+@media print {
+  body { background: var(--paper); padding: 0; }
+  .sheet { width: auto; padding: 0; box-shadow: none; }
+  .blank { background: none; }
+}
+
+@media (max-width: 760px) {
+  body { font-size: 12.5px; padding-block: 12px; }
+  .sheet { padding: 18px; gap: 18px; }
+  .tb, .band, .foot, .fieldwrap { grid-template-columns: minmax(0, 1fr); }
+  .tb-name { border-right: 0; border-bottom: 1.5px solid var(--ink); }
+  .tb-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .flow { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .step + .step::before { left: 50%; top: -11px; border-left: 4.5px solid transparent; border-right: 4.5px solid transparent; border-top: 6px solid var(--red); border-bottom: 0; transform: translateX(-50%); }
+  .ch { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .band { gap: 18px; }
+  .fieldwrap svg { max-width: 340px; }
+  .step p, .logic li, .legend, .assists, .ch, .also, .hw, .pid p, .sensors, .fieldnote, .files dd, .foot { font-size: 12px; }
+  .pseudo { font-size: 10.5px; }
+  dd { font-size: 12.5px; }
+}
+</style>
+
+<main class="sheet">
+
+  <header class="tb">
+    <div class="tb-name">
+      <div class="eyebrow">VEX V5 Robotics Competition · Override · Team 50168A</div>
+      <h1>Code Summary</h1>
+    </div>
+    <dl class="tb-meta">
+      <div><dt>Language</dt><dd>C++</dd></div>
+      <div><dt>Platform</dt><dd>VS Code + official VEX V5 extension</dd></div>
+      <div><dt>Motion library</dt><dd>JAR-Template v1.2.0 (PID control)</dd></div>
+      <div><dt>Programmer(s)</dt><dd><span class="blank wide" contenteditable="true" spellcheck="false" title="Click to fill in"></span></dd></div>
+      <div><dt>Full code + debug history</dt><dd>Eng. Notebook p. <span class="blank" contenteditable="true" spellcheck="false" title="Click to fill in"></span></dd></div>
+      <div><dt>Code version</dt><dd>30 Oct 2026</dd></div>
+    </dl>
+  </header>
+
+  <p class="hw"><strong>What the code controls:</strong> 6-motor tank drive (3.25 in wheels) · inertial sensor (IMU) on port 3 · DR4B lift, 2 motors through 16:60 gears · intake motor · Grab and Doinker pistons · routine-select button on port H</p>
+
+  <section aria-labelledby="h-flow">
+    <h2 id="h-flow">How a match runs <span class="src">main.cpp</span></h2>
+    <div class="flow">
+      <div class="step">
+        <div class="when">Power on</div>
+        <h3>Setup</h3>
+        <p>Lift must be fully down: that spot becomes 0°. The IMU calibrates (robot still, up to 5 s). Drive motors set to brake.</p>
+      </div>
+      <div class="step">
+        <div class="when">Before the match</div>
+        <h3>Choose a routine</h3>
+        <p>Brain touchscreen menu: the new Override route, 6 High Stakes routes kept as references, plus Calibrate and Lift-test tools. Shows IMU status.</p>
+      </div>
+      <div class="step mode">
+        <div class="when">Control mode 1</div>
+        <h3>Autonomous</h3>
+        <p>Runs the chosen routine: a fixed list of moves, each steered by sensors and a PID loop. No controller input.</p>
+      </div>
+      <div class="step mode">
+        <div class="when">Control mode 2</div>
+        <h3>Driver control</h3>
+        <p>A loop repeats every 20 ms: read the controller, then drive, lift, intake and pistons, then update the controller screen.</p>
+      </div>
+    </div>
+  </section>
+
+  <div class="band">
+    <section aria-labelledby="h-auto">
+      <h2 id="h-auto">Autonomous: how it decides <span class="src">main.cpp · autons.cpp</span></h2>
+      <ol class="logic">
+        <li><span class="mk">1</span><p>Autonomous starts with the routine picked on the Brain.</p></li>
+        <li><span class="mk q" aria-label="decision"></span><p><strong>Is a setup tool picked</strong> (Calibrate or Lift test)?<br><span class="br">YES → brake, hold lift, do nothing</span><span class="note">Tools are for the bench only.</span></p></li>
+        <li><span class="mk q" aria-label="decision"></span><p><strong>Is the IMU calibrated and ready?</strong><br><span class="br">NO → skip the route, show “IMU not ready”</span><span class="note">Turns need heading data. Driver control still works.</span></p></li>
+        <li><span class="mk">2</span><p>Load the tuning numbers. Call the robot’s current facing 0°.</p></li>
+        <li><span class="mk">3</span><p>Run the routine one step at a time: <strong>drive</strong> a distance holding a heading, <strong>turn</strong> to an angle, <strong>act</strong> (piston, intake, lift to an angle), or <strong>wait</strong>. Every move ends with brake-and-hold.</p></li>
+        <li><span class="mk">4</span><p>Finish: drive holds, intake stops, lift holds its height.</p></li>
+      </ol>
+
+      <div class="pid">
+        <h3>Inside every drive or turn: the PID loop</h3>
+<pre class="pseudo"><span class="k">repeat every 10 ms:</span>
+  error = target − measured   <span class="c">(encoders: in · IMU: deg)</span>
+  power = P×error + I×(error added up) + D×(change in error)
+  steer = IMU heading fix: left side +steer, right −steer
+<span class="k">until</span> error &lt; 0.5 in for 0.3 s  <span class="c">(turns: &lt; 1° for 0.05 s)</span>
+   <span class="k">or</span> 5 s have passed       <span class="c">(turns: 3 s), then move on</span></pre>
+        <p>P pushes harder when far from the target, D eases off as the robot closes in, and I adds a small push if it stalls just short. The timeout stops a blocked robot from freezing the routine.</p>
+      </div>
+      <p class="sensors"><strong>Sensors used:</strong> motor encoders (distance, lift angle) · inertial sensor (heading) · limit switch (routine select). <strong>Planned:</strong> tracking wheel (code ready, not fitted). <strong>Not used:</strong> vision, distance sensors.</p>
+    </section>
+
+    <section aria-labelledby="h-field">
+      <h2 id="h-field">Field map <span class="src">autons.cpp</span></h2>
+      <div class="fieldwrap">
+        <svg viewBox="0 0 240 240" role="img" aria-labelledby="fieldTitle">
+          <title id="fieldTitle">Field map: 6 by 6 tiles with the example route from the start tile</title>
+          <rect class="fld" x="12" y="12" width="216" height="216"/>
+          <path class="grid" d="M48 12V228M84 12V228M120 12V228M156 12V228M192 12V228M12 48H228M12 84H228M12 120H228M12 156H228M12 192H228"/>
+          <rect class="fld" x="12" y="12" width="216" height="216" style="fill:none"/>
+
+          <!-- heading key -->
+          <circle class="cmp" cx="186" cy="56" r="17"/>
+          <path class="needle" d="M186 42 L182 56 L190 56 Z"/>
+          <path d="M182 56 L186 70 L190 56 Z" style="fill:var(--ink-3)"/>
+          <text class="cmpt" x="186" y="35" text-anchor="middle">0°</text>
+          <text class="cmpt" x="206" y="58.5" text-anchor="start">90°</text>
+          <text class="cmpt" x="186" y="82" text-anchor="middle">180°</text>
+          <text class="cmpt" x="166" y="58.5" text-anchor="end">270°</text>
+          <text class="tiny" x="186" y="93" text-anchor="middle">+ angle = clockwise</text>
+
+          <text class="wm" x="168" y="150" text-anchor="middle">Override route</text>
+          <text class="wm" x="168" y="161" text-anchor="middle">in development</text>
+
+          <!-- start robot (18 in) -->
+          <rect class="robot" x="52.5" y="160.5" width="27" height="27" rx="3"/>
+          <path class="chev" d="M60 168 L66 164 L72 168"/>
+          <text class="lbl" x="66" y="203" text-anchor="middle">START · facing 0°</text>
+
+          <!-- example route: 24 in at 0°, turn to 90°, 12 in at 90° -->
+          <path class="path" d="M66 174 V138 H81"/>
+          <path class="tip" d="M87 138 L79 133.5 V142.5 Z"/>
+
+          <circle class="bdg" cx="55" cy="150" r="6"/><text class="bdgt" x="55" y="152.5" text-anchor="middle">1</text>
+          <circle class="bdg" cx="56" cy="129" r="6"/><text class="bdgt" x="56" y="131.5" text-anchor="middle">2</text>
+          <circle class="bdg" cx="76" cy="127" r="6"/><text class="bdgt" x="76" y="129.5" text-anchor="middle">3</text>
+          <circle class="bdg" cx="99" cy="138" r="6"/><text class="bdgt" x="99" y="140.5" text-anchor="middle">4</text>
+        </svg>
+        <div>
+          <ol class="legend">
+            <li><span class="bd">1</span><span>Drive 24 in (1 tile) forward, holding 0°</span></li>
+            <li><span class="bd">2</span><span>Turn to 90° (right)</span></li>
+            <li><span class="bd">3</span><span>Drive 12 in, holding 90°</span></li>
+            <li><span class="bd">4</span><span>Raise the lift bar to 80°</span></li>
+          </ol>
+          <p class="fieldnote"><strong>Override match route: in development.</strong> This is the example route in our code template. Once the real route is tested, we redraw this map with its start tile, scoring actions and path (notebook p. <span class="blank" contenteditable="true" spellcheck="false" title="Click to fill in"></span>).</p>
+          <p class="units">6 × 6 foam tiles, 24 in each. Distances in inches, angles in degrees.</p>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="band">
+    <section aria-labelledby="h-pad">
+      <h2 id="h-pad">Driver control: button map <span class="src">main.cpp · dr4b.cpp</span></h2>
+      <div class="padwrap">
+        <svg viewBox="0 0 430 196" role="img" aria-labelledby="padTitle">
+          <title id="padTitle">V5 controller with what each stick and button does</title>
+          <!-- shoulder buttons, behind the body -->
+          <rect class="bump" x="152" y="34" width="34" height="16" rx="5"/>
+          <rect class="bump" x="244" y="34" width="34" height="16" rx="5"/>
+          <rect class="bump" x="148" y="48" width="42" height="20" rx="6"/>
+          <rect class="bump" x="240" y="48" width="42" height="20" rx="6"/>
+          <text class="bumpt" x="169" y="44.5" text-anchor="middle">L2</text>
+          <text class="bumpt" x="261" y="44.5" text-anchor="middle">R2</text>
+          <text class="bumpt" x="169" y="59" text-anchor="middle">L1</text>
+          <text class="bumpt" x="261" y="59" text-anchor="middle">R1</text>
+          <!-- body: outline pass, then fill pass -->
+          <g class="po">
+            <rect x="140" y="62" width="150" height="80" rx="30"/>
+            <rect x="140" y="96" width="56" height="96" rx="28"/>
+            <rect x="234" y="96" width="56" height="96" rx="28"/>
+          </g>
+          <g class="pf">
+            <rect x="140" y="62" width="150" height="80" rx="30"/>
+            <rect x="140" y="96" width="56" height="96" rx="28"/>
+            <rect x="234" y="96" width="56" height="96" rx="28"/>
+          </g>
+          <!-- screen -->
+          <rect class="scr" x="194" y="72" width="42" height="22" rx="2"/>
+          <text class="scrt" x="215" y="85.5" text-anchor="middle">Lift 42°</text>
+          <!-- sticks -->
+          <circle class="base" cx="168" cy="94" r="17"/>
+          <circle class="cap" cx="168" cy="94" r="10"/>
+          <path class="arr" d="M168 85.5 l-3.5 4.5 h7 z M168 102.5 l-3.5 -4.5 h7 z"/>
+          <circle class="base" cx="262" cy="94" r="17"/>
+          <circle class="cap" cx="262" cy="94" r="10"/>
+          <path class="arr" d="M253.5 94 l4.5 -3.5 v7 z M270.5 94 l-4.5 -3.5 v7 z"/>
+          <!-- arrow pad -->
+          <rect class="key on" x="163.5" y="116" width="9" height="9" rx="1.5"/>
+          <rect class="key" x="163.5" y="135" width="9" height="9" rx="1.5"/>
+          <rect class="key" x="154" y="125.5" width="9" height="9" rx="1.5"/>
+          <rect class="key" x="173" y="125.5" width="9" height="9" rx="1.5"/>
+          <path d="M168 118.2 l-2.6 3.6 h5.2 z" style="fill:var(--paper)"/>
+          <!-- X Y A B -->
+          <circle class="key" cx="262" cy="119" r="5.5"/><text class="keyt" x="262" y="121.3" text-anchor="middle">X</text>
+          <circle class="key" cx="251" cy="130" r="5.5"/><text class="keyt" x="251" y="132.3" text-anchor="middle">Y</text>
+          <circle class="key" cx="273" cy="130" r="5.5"/><text class="keyt" x="273" y="132.3" text-anchor="middle">A</text>
+          <circle class="key" cx="262" cy="141" r="5.5"/><text class="keyt" x="262" y="143.3" text-anchor="middle">B</text>
+
+          <!-- leaders -->
+          <path class="lead" d="M215 24 V72"/>
+          <path class="lead" d="M131 38 L152 42"/><circle class="dot" cx="152" cy="42" r="1.6"/>
+          <path class="lead" d="M131 66 L148 59"/><circle class="dot" cx="148" cy="59" r="1.6"/>
+          <path class="lead" d="M131 100 L151 94"/><circle class="dot" cx="151" cy="94" r="1.6"/>
+          <path class="lead" d="M131 128 L163.5 118.5"/><circle class="dot" cx="163.5" cy="118.5" r="1.6"/>
+          <path class="lead" d="M299 38 L278 42"/><circle class="dot" cx="278" cy="42" r="1.6"/>
+          <path class="lead" d="M299 66 L282 59"/><circle class="dot" cx="282" cy="59" r="1.6"/>
+          <path class="lead" d="M299 100 L279 94"/><circle class="dot" cx="279" cy="94" r="1.6"/>
+          <path class="lead" d="M299 123 L267.5 119"/><circle class="dot" cx="267.5" cy="119" r="1.6"/>
+          <path class="lead" d="M299 146 L278.5 131.5"/><circle class="dot" cx="278.5" cy="131.5" r="1.6"/>
+          <path class="lead" d="M299 165 L266 145"/><circle class="dot" cx="266" cy="145" r="1.6"/>
+
+          <!-- labels -->
+          <text class="lb" x="215" y="10" text-anchor="middle"><tspan class="k">Screen</tspan>  live lift angle</text>
+          <text class="lb2" x="215" y="20" text-anchor="middle">buzzes once at the top limit</text>
+
+          <text class="lb" x="128" y="35" text-anchor="end"><tspan class="k">L2</tspan>  Grab piston</text>
+          <text class="lb2" x="128" y="45" text-anchor="end">tap: toggle clamp</text>
+          <text class="lb" x="128" y="64" text-anchor="end"><tspan class="k">L1</tspan>  Lift down (hold)</text>
+          <text class="lb2" x="128" y="74" text-anchor="end">double-tap: all the way down</text>
+          <text class="lb" x="128" y="98" text-anchor="end"><tspan class="k">Left stick ↕</tspan>  Drive</text>
+          <text class="lb2" x="128" y="108" text-anchor="end">forward / backward</text>
+          <text class="lb" x="128" y="126" text-anchor="end"><tspan class="k">Up ▲</tspan>  Quick spin turn</text>
+          <text class="lb2" x="128" y="136" text-anchor="end">0.54 s; a stick cancels it</text>
+
+          <text class="lb" x="302" y="35"><tspan class="k">R2</tspan>  Doinker piston</text>
+          <text class="lb2" x="302" y="45">tap: toggle arm</text>
+          <text class="lb" x="302" y="64"><tspan class="k">R1</tspan>  Lift up (hold)</text>
+          <text class="lb2" x="302" y="74">double-tap: all the way up</text>
+          <text class="lb" x="302" y="98"><tspan class="k">Right stick ↔</tspan>  Turn</text>
+          <text class="lb2" x="302" y="108">left / right</text>
+          <text class="lb" x="302" y="121"><tspan class="k">X / Y</tspan>  Pick routine</text>
+          <text class="lb2" x="302" y="131">next / prev · before match</text>
+          <text class="lb" x="302" y="150"><tspan class="k">A</tspan>  Intake in (hold)</text>
+          <text class="lb" x="302" y="169"><tspan class="k">B</tspan>  Intake out (hold)</text>
+        </svg>
+      </div>
+    </section>
+
+    <section aria-labelledby="h-assist">
+      <h2 id="h-assist">Driver-assist features <span class="src">util.cpp · dr4b.h</span></h2>
+      <ul class="assists">
+        <li><strong>Smooth stick curve.</strong> Small stick moves give fine control; full stick is still full power. Half stick gives about 29% drive and 22% turn power.</li>
+        <li><strong>Dead zone.</strong> Stick readings under 5% are ignored, so a resting stick never creeps the robot.</li>
+        <li><strong>Steering-safe mixing.</strong> If drive plus turn asks for more than full power, both shrink together, so the turn keeps its shape.</li>
+        <li><strong>Lift guard rails.</strong> Stops at the bottom and the top limit, slows near the ends, and holds its height when you let go.</li>
+        <li><strong>Double-tap lift.</strong> Two taps within 0.3 s send the lift all the way. It keeps going after release; any new press cancels. Gives up after 3 s if jammed.</li>
+        <li><strong>Auto re-zero.</strong> When the lift rests on its bottom stop for 0.15 s, its angle resets to 0.</li>
+        <li><strong>One-press toggles.</strong> Pistons switch once per press, even if the button is held, without pausing driving.</li>
+        <li class="later">Top limit still to be measured on the new lift. R1 double-tap and the top buzz switch on once it is entered.</li>
+      </ul>
+    </section>
+  </div>
+
+  <section class="challenge" aria-labelledby="h-ch">
+    <h2 id="h-ch">Biggest coding challenge: the lift kept losing its zero <span class="src">dr4b.cpp · tests/check_control.py</span></h2>
+    <div class="ch">
+      <div>
+        <div class="when">Problem</div>
+        <p>The code checks the lift every 20 ms. At full speed it ran 10–20 motor degrees past a limit before it could stop, and gear slack made the angle reading slip below 0 after trips down. Over a match, the limits drifted.</p>
+      </div>
+      <div>
+        <div class="when">Fix</div>
+        <ol>
+          <li><strong>Slow zone</strong> near both ends, so the lift stops close to its limit.</li>
+          <li><strong>Find the real bottom:</strong> while lowering near 0, if the motors stop turning for 0.15 s, the lift is sitting on its hard stop, so that spot becomes the new 0.</li>
+          <li><strong>Safety caps:</strong> search at most 25° below 0; give up after 3 s.</li>
+        </ol>
+      </div>
+      <div>
+        <div class="when">Result and check</div>
+        <p>Error resets on every trip down instead of adding up. The angle averages both lift motors, so it still works if one cable comes loose. Checked with a laptop test that runs the lift logic, and the Brain “DR4B Lift” page that tests each motor alone.</p>
+      </div>
+    </div>
+    <p class="also"><strong>Also fixed this season:</strong> a drive motor and a lift motor set to the same port (lift would not move) · piston toggles that paused driving · drive stop accuracy tightened from 1.5 in to 0.5 in.</p>
+  </section>
+
+  <footer class="foot">
+    <div>
+      <h3>Where to find the rest</h3>
+      <p>The full code printout, every programming iteration and our testing log are in the Engineering Notebook, pages <span class="blank" contenteditable="true" spellcheck="false" title="Click to fill in"></span> to <span class="blank" contenteditable="true" spellcheck="false" title="Click to fill in"></span>.</p>
+      <p style="margin-top:3px">Digital notebook link: <span class="blank wide" contenteditable="true" spellcheck="false" title="Click to fill in"></span></p>
+    </div>
+    <dl class="files">
+      <dt>main.cpp</dt><dd>match flow, start-up checks, driver controls</dd>
+      <dt>autons.cpp</dt><dd>autonomous routines and PID tuning numbers</dd>
+      <dt>dr4b.cpp</dt><dd>lift limits, double-tap, re-zero</dd>
+      <dt>robot-config.cpp</dt><dd>motor ports, wheel size, lift settings</dd>
+      <dt>tests/</dt><dd>laptop checks for PID, lift and calibration math</dd>
+    </dl>
+  </footer>
+
+</main>

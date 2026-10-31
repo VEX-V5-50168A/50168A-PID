@@ -1,0 +1,416 @@
+#!/usr/bin/env python3
+"""Check the real Brain menu and touch calibration with simulated sensors."""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+with tempfile.TemporaryDirectory(prefix="50168a-calibration-") as directory:
+    tmp = Path(directory)
+    (tmp / "vex.h").write_text(r'''
+#pragma once
+#include <algorithm>
+#include <cassert>
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+namespace vex {
+enum rotationUnits { deg };
+enum timeUnits { msec };
+enum brakeType { coast, brake, hold };
+enum class fontType { mono20 };
+enum color { black, white };
+extern double now;
+struct timer {
+  double start = 0;
+  void reset() { start = now; }
+  double time(timeUnits) { return now - start; }
+};
+struct button { bool value = false; bool pressing() { return value; } };
+struct controller {
+  button ButtonX, ButtonY;
+};
+struct screen {
+  bool touched = false;
+  int x = 0, y = 0, frames = 0;
+  std::vector<std::string> lines;
+  bool pressing() { return touched; }
+  int xPosition() { return x; }
+  int yPosition() { return y; }
+  void setFont(fontType) {}
+  template <class T> void setPenColor(T) {}
+  template <class T> void setFillColor(T) {}
+  void clearScreen(color) { lines.clear(); }
+  int getStringWidth(const char* text) { return std::strlen(text) * 10; }
+  void drawRectangle(int x, int y, int w, int h) {
+    assert(x >= 0 && y >= 0 && x + w <= 480 && y + h <= 240);
+  }
+  void render() { ++frames; }
+  void append(int x, int y, const char* format, va_list args) {
+    char buffer[256]; vsnprintf(buffer, sizeof(buffer), format, args);
+    assert(x >= 0 && x + getStringWidth(buffer) <= 480);
+    assert(y >= 16 && y + 4 <= 240);
+    lines.emplace_back(buffer);
+  }
+  void printAt(int x, int y, const char* format, ...) {
+    va_list args; va_start(args, format); append(x, y, format, args); va_end(args);
+  }
+  void printAt(int x, int y, bool, const char* format, ...) {
+    va_list args; va_start(args, format); append(x, y, format, args); va_end(args);
+  }
+};
+struct brain { screen Screen; };
+struct sensor {
+  double reading = 0; bool connected = true, calibrating = false;
+  bool installed() { return connected; }
+  bool isCalibrating() { return calibrating; }
+  double rotation(rotationUnits) { return reading; }
+};
+struct motor { int stops = 0; void stop(brakeType) { ++stops; } };
+}
+enum drive_setup { ZERO_TRACKER_NO_ODOM, TANK_ONE_FORWARD_ROTATION,
+  TANK_TWO_ROTATION, HOLONOMIC_TWO_ROTATION };
+struct Drive {
+  enum drive_setup drive_setup = ZERO_TRACKER_NO_ODOM;
+  vex::sensor Gyro, R_ForwardTracker;
+  double left = 0, right = 0, tracker = 0;
+  int stops = 0, tracker_reads = 0;
+  void drive_stop(vex::brakeType) { ++stops; }
+  double get_left_position_in() { return left; }
+  double get_right_position_in() { return right; }
+  double get_ForwardTracker_position() { ++tracker_reads; return tracker; }
+  double get_absolute_heading() { return Gyro.reading; }
+};
+extern Drive chassis;
+extern vex::brain Brain;
+extern vex::controller Controller;
+extern vex::motor float_intake;
+void dr4b_hold();
+extern vex::button limit_switch;
+''')
+    (tmp / "check.cpp").write_text(r'''
+#include "vex.h"
+#include "calibration.h"
+#include "calibration_math.h"
+#include "brain_menu.h"
+#include "dr4b.h"
+#include "lift_page.h"
+#include <cassert>
+#include <limits>
+double vex::now = 0;
+Drive chassis;
+vex::brain Brain;
+vex::controller Controller;
+vex::motor float_intake;
+int lift_holds = 0;
+void dr4b_hold() { ++lift_holds; }
+const Dr4bSettings dr4b_settings = {100, 60, 95, 25, 15};
+int bench_calls = 0, bench_which = -1;
+bool bench_up = false, bench_down = false;
+void dr4b_bench(int which, bool up, bool down) {
+  ++bench_calls; bench_which = which; bench_up = up; bench_down = down;
+}
+bool m12_plugged = true, m13_plugged = true;
+bool dr4b_motor_installed(int which) { return which == 1 ? m12_plugged : m13_plugged; }
+int dr4b_motor_port(int which) { return which == 1 ? 1 : 10; }
+double dr4b_motor_angle(int which) { return which == 1 ? 40.0 : 41.5; }
+double dr4b_angle() { return 40.75; }
+bool motors_on = true;
+vex::button limit_switch;
+const CalibrationConfig calibration_config = {3.25f, 360.f, 2.75f};
+int selection = 0;
+bool disabled = true, imu_ready = true;
+bool displays(const std::string& expected) {
+  for (const auto& line : Brain.Screen.lines)
+    if (line.find(expected) != std::string::npos) return true;
+  return false;
+}
+void tick() { selection = brain_menu_tick(selection, disabled, imu_ready, motors_on); }
+void down(int x, int y) {
+  Brain.Screen.touched = true; Brain.Screen.x = x; Brain.Screen.y = y; tick();
+}
+void release() { Brain.Screen.touched = false; tick(); }
+void tap(int x, int y) { down(x, y); release(); }
+void tap(const brain_ui::Rect& rect) { tap(rect.x + rect.width / 2, rect.y + rect.height / 2); }
+void press(vex::button& button) {
+  button.value = true; tick(); button.value = false; tick();
+}
+int main() {
+  // Ordinary standalone startup must expose the Brain menu without a controller
+  // or competition switch. Enabled matches and practice auton block it.
+  assert(brain_menu_allowed(true, false, false));
+  assert(brain_menu_allowed(false, false, true));
+  assert(brain_menu_allowed(false, true, true));
+  assert(!brain_menu_allowed(true, false, true));
+  assert(!brain_menu_allowed(true, true, true));
+  assert(!brain_menu_allowed(true, true, false));
+  double suggestion = 0;
+  assert(calibration_math::gyro_scale(-1086, 3, 360, suggestion));
+  assert(suggestion == 362);
+  assert(!calibration_math::gyro_scale(2, 1, 360, suggestion));
+  assert(!calibration_math::gyro_scale(720, 1, 360, suggestion));
+  assert(!calibration_math::wheel_diameter(3.25, 48, 0, suggestion));
+  assert(!calibration_math::wheel_diameter(3.25, 48,
+      std::numeric_limits<double>::quiet_NaN(), suggestion));
+  assert(calibration_math::wheel_diameter(-2.75, 48, -50, suggestion));
+  assert(suggestion < 0); // Preserve the tracker reversal setting.
+  assert(!calibration_math::straight_distance(48, -48, 0));
+  assert(!calibration_math::straight_distance(48, 60, 0));
+  assert(!calibration_math::straight_distance(48, 48, 6));
+  assert(calibration_math::straight_distance(-50, -50, 0));
+
+  // A touch held at program startup is ignored. All following calibration
+  // operations use only the Brain; there are no simulated controller A/B keys.
+  down(240, 210);
+  assert(selection == 0);
+  release();
+  tap(brain_ui::next);
+  assert(selection == 1);
+  down(240, 210); // Home Calibrate overlaps Reset/Start: consume the entry tap.
+  assert(selection == 7 && displays("Tap Start"));
+  assert(calibration_active.load());
+  down(350, 210); // Sliding a held finger must not start a measurement.
+  assert(displays("Tap Start"));
+  release();
+  tap(0, 0); // Outside all controls.
+  tap(brain_ui::more_turns); tap(brain_ui::more_turns);
+  assert(displays("Full turns: 3"));
+  chassis.Gyro.reading = 123;
+  down(350, 210);
+  tick(); tick();
+  assert(displays("Finish") && !displays("gyro_scale:"));
+  release();
+  assert(chassis.Gyro.reading == 123); // Calibration does not re-zero the sensor.
+  tap(brain_ui::more_turns); // References are locked during recording.
+  assert(displays("Full turns: 3"));
+  chassis.Gyro.reading += 1086;
+  tap(brain_ui::action);
+  assert(displays("360.000 -> 362.000"));
+  chassis.Gyro.reading += 10; tick();
+  assert(displays("360.000 -> 362.000")); // Finished readings stay frozen.
+  tap(brain_ui::action);
+  assert(displays("360.000 -> 362.000")); // Done is not another start.
+  tap(brain_ui::reset);
+  for (int i = 0; i < 8; ++i) tap(brain_ui::more_turns);
+  assert(displays("Full turns: 5"));
+  for (int i = 0; i < 8; ++i) tap(brain_ui::fewer_turns);
+  assert(displays("Full turns: 1"));
+
+  // Reverse travel is valid, uses sensor deltas rather than total positions,
+  // and never probes the uninstalled placeholder tracking wheel.
+  tap(brain_ui::tabs[1]);
+  assert(selection == 8 && displays("Actual travel: 48.0"));
+  chassis.left = 100; chassis.right = 200;
+  tap(brain_ui::action);
+  tap(brain_ui::distance_steps[3]);
+  assert(displays("Actual travel: 48.0"));
+  chassis.left -= 50; chassis.right -= 50;
+  tap(brain_ui::action);
+  assert(displays("Drive diameter: 3.1200"));
+  assert(chassis.tracker_reads == 0);
+  tap(brain_ui::distance_steps[1]);
+  assert(displays("Actual travel: 47.9")); // Can enter measured fractional inches.
+  assert(displays("Drive diameter: 3.1135"));
+  tap(brain_ui::distance_steps[2]);
+  assert(displays("Actual travel: 48.0"));
+  tap(brain_ui::distance_steps[3]);
+  assert(displays("Actual travel: 60.0"));
+  tap(brain_ui::distance_steps[0]);
+  assert(displays("Actual travel: 48.0"));
+
+  // A missing configured tracker must not be read; one installed forward
+  // tracker provides its own diameter, without replacing drive feedback.
+  tap(brain_ui::reset);
+  chassis.drive_setup = TANK_ONE_FORWARD_ROTATION;
+  chassis.R_ForwardTracker.connected = false;
+  tap(brain_ui::action);
+  chassis.left += 50; chassis.right += 50;
+  tap(brain_ui::action);
+  assert(chassis.tracker_reads == 0);
+  tap(brain_ui::reset);
+  chassis.R_ForwardTracker.connected = true;
+  chassis.tracker = 500;
+  tap(brain_ui::action);
+  chassis.left += 50; chassis.right += 50; chassis.tracker += 48;
+  tap(brain_ui::action);
+  assert(displays("Fwd diameter: 2.7500"));
+
+  tap(brain_ui::reset);
+  tap(brain_ui::action);
+  const int tracker_reads = chassis.tracker_reads;
+  chassis.R_ForwardTracker.connected = false;
+  chassis.left += 50; chassis.right += 50;
+  tap(brain_ui::action);
+  assert(chassis.tracker_reads == tracker_reads);
+  assert(displays("tracker unavailable"));
+  tap(brain_ui::reset);
+  for (int i = 0; i < 30; ++i) tap(brain_ui::distance_steps[3]);
+  assert(displays("Actual travel: 240.0"));
+  for (int i = 0; i < 30; ++i) tap(brain_ui::distance_steps[0]);
+  assert(displays("Actual travel: 6.0"));
+  tap(brain_ui::distance_steps[1]);
+  assert(displays("Actual travel: 6.0"));
+
+  // Reset and changing tabs both discard a running measurement.
+  tap(brain_ui::action);
+  tap(brain_ui::reset);
+  assert(displays("Tap Start"));
+  tap(brain_ui::action);
+  tap(brain_ui::tabs[2]);
+  assert(selection == 9 && displays("Tap Start"));
+  tap(brain_ui::action);
+  vex::now += 5000;
+  tap(brain_ui::action); // Drift must still run the full ten seconds.
+  assert(displays("Measuring...") && !displays("Observed drift:"));
+  vex::now += 5000; chassis.Gyro.reading += 0.1;
+  tick();
+  assert(displays("Observed drift: +0.600 deg/min"));
+
+  tap(brain_ui::menu);
+  assert(selection == 1 && displays("HS L left AWP")); // Restore prior auton.
+  assert(!calibration_active.load());
+  tap(brain_ui::calibrate);
+  assert(selection == 7 && displays("Tap Start"));
+  tap(brain_ui::action);
+  // Enabling competition discards the session without stopping motors or drawing.
+  const int stops = chassis.stops, mechanism_stops = float_intake.stops + lift_holds;
+  const int frames = Brain.Screen.frames;
+  disabled = false;
+  tick();
+  assert(!calibration_active.load());
+  tap(brain_ui::tabs[1]);
+  down(350, 210);
+  assert(selection == 7 && chassis.stops == stops && Brain.Screen.frames == frames);
+  assert(float_intake.stops + lift_holds == mechanism_stops);
+  disabled = true;
+  tick(); tick(); // A press held across re-enable/disable must not trigger Start.
+  assert(displays("Tap Start"));
+  assert(calibration_active.load());
+  release();
+  tap(brain_ui::action);
+  assert(displays("Raw change:"));
+
+  // Sensor loss or a startup timeout disables Start, but leaves navigation usable.
+  chassis.Gyro.connected = false;
+  tick();
+  tap(brain_ui::action);
+  assert(displays("IMU not ready") && displays("No IMU"));
+  tap(brain_ui::tabs[1]);
+  assert(selection == 8);
+  chassis.Gyro.connected = true; imu_ready = false;
+  tap(brain_ui::action);
+  assert(displays("IMU not ready"));
+  imu_ready = true; tick();
+  assert(displays("Tap Start"));
+  tap(brain_ui::menu);
+  assert(selection == 1);
+
+  // Old route-selection shortcuts remain optional and edge-triggered.
+  press(Controller.ButtonX);
+  assert(selection == 2);
+  press(Controller.ButtonY);
+  assert(selection == 1);
+  limit_switch.value = true; tick(); tick();
+  assert(selection == 2);
+  limit_switch.value = false; tick();
+  tap(brain_ui::previous); tap(brain_ui::previous);
+  assert(selection == 0);
+  tap(brain_ui::previous);
+  assert(selection == 6);
+  tap(brain_ui::next);
+  assert(selection == 0);
+
+  // Standalone driver commands must finish before Start becomes available.
+  calibration_driver_running = true;
+  calibration_driver_paused = false;
+  const int stops_before_pause = chassis.stops, holds_before_pause = lift_holds;
+  tap(brain_ui::calibrate);
+  assert(calibration_active.load() && displays("Pausing driver control"));
+  assert(chassis.stops == stops_before_pause);
+  tap(brain_ui::action);
+  assert(!displays("Raw change:"));
+  calibration_driver_paused = true;
+  tap(brain_ui::action); // Discard the tap that arrives with the acknowledgement.
+  assert(displays("Tap Start"));
+  assert(chassis.stops == stops_before_pause + 1);
+  assert(lift_holds == holds_before_pause + 1); // The DR4B holds instead of dropping.
+  tap(brain_ui::action);
+  assert(displays("Raw change:"));
+  tap(brain_ui::menu);
+  assert(!calibration_active.load());
+
+  // DR4B lift page: opens from the menu, waits for the driver loop to pause, moves the lift
+  // only while Up/Down is held, and hands the lift back on Menu.
+  const int auton_before_lift = selection;
+  const auto center = [](const brain_ui::Rect& r) { return std::make_pair(r.x + r.width / 2, r.y + r.height / 2); };
+  const auto up = center(brain_ui::lift_up), dn = center(brain_ui::lift_down);
+  calibration_driver_running = true;
+  calibration_driver_paused = false;
+  tap(brain_ui::lift_open);
+  assert(selection == lift_page_selection && calibration_active.load());
+  assert(displays("Pausing driver control") && displays("Port 1:") && displays("top: 95"));
+  assert(displays("Port 10 only")); // Tabs and rows are labelled by the wired port.
+  down(up.first, up.second); release();
+  assert(bench_calls == 0); // No lift command until the driver loop has paused.
+  calibration_driver_paused = true;
+  tick();
+  assert(bench_calls > 0 && bench_which == 0 && !bench_up && !bench_down);
+  down(up.first, up.second);
+  assert(bench_up && !bench_down);
+  tick();
+  assert(bench_up); // Still held.
+  down(up.first, 20); // Touch position jitters while held: keep going.
+  assert(bench_up);
+  release(); // Lifting the finger stops.
+  assert(!bench_up);
+  down(400, 120); down(up.first, up.second); // A press that starts elsewhere does not move it.
+  assert(!bench_up);
+  release();
+  press(Controller.ButtonX); // Controller shortcuts cannot leave the page.
+  assert(selection == lift_page_selection);
+  tap(brain_ui::tabs[2]);
+  assert(bench_which == 2 && displays("Other motor released"));
+  down(dn.first, dn.second);
+  assert(bench_down && !bench_up && bench_which == 2);
+  release();
+  assert(!bench_down);
+  m13_plugged = false; tick();
+  assert(displays("Port 10: not plugged in"));
+  down(up.first, up.second);
+  assert(!bench_up); // Selected motor unplugged: Up does nothing.
+  release();
+  m13_plugged = true;
+  motors_on = false; tick();
+  assert(displays("Disabled? Motors may not respond"));
+  down(up.first, up.second);
+  assert(bench_up); // Only a warning: the command is still sent.
+  release();
+  motors_on = true;
+  const int holds_before_menu = lift_holds;
+  tap(brain_ui::menu);
+  assert(selection == auton_before_lift && !calibration_active.load());
+  assert(lift_holds == holds_before_menu + 1); // The lift holds its height when the page closes.
+  // An enabled match closes the page without touching the motors.
+  tap(brain_ui::lift_open);
+  assert(selection == lift_page_selection && calibration_active.load());
+  const int holds_before_match = lift_holds, bench_before_match = bench_calls;
+  disabled = false; tick();
+  assert(!calibration_active.load() && lift_holds == holds_before_match && bench_calls == bench_before_match);
+  disabled = true; tick();
+  assert(calibration_active.load() && displays("Port 1:")); // The page reopens fresh afterwards.
+  tap(brain_ui::menu);
+  assert(!calibration_active.load() && selection == auton_before_lift);
+  std::puts("PASS: touch-only menu/calibration, held presses, bounds, sensors, drift, disabled guard, lift page");
+}
+''')
+    subprocess.run([
+        os.environ.get("CXX", "clang++"), "-std=c++11", "-Wall", "-Wextra",
+        "-I" + str(tmp), "-I" + str(ROOT / "include"), str(tmp / "check.cpp"),
+        str(ROOT / "src/calibration.cpp"), str(ROOT / "src/brain_menu.cpp"),
+        str(ROOT / "src/brain_ui.cpp"), str(ROOT / "src/lift_page.cpp"),
+        "-o", str(tmp / "check"),
+    ], check=True)
+    subprocess.run([str(tmp / "check")], check=True)
