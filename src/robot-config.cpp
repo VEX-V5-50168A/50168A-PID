@@ -10,10 +10,7 @@ controller Controller(primary);
 // ratio6_1 is the blue 600 RPM cartridge. Set the external gear ratio separately below.
 motor LF(PORT11, ratio6_1, false);
 motor LM(PORT19, ratio18_1, true);
-// TODO: LB is not wired yet. PORT14 is an empty placeholder. Every port may be used by only one
-// motor: a drive motor on a DR4B port overwrites the lift commands every loop.
 motor LB(PORT14, ratio6_1, false);
-
 motor RF(PORT8, ratio6_1, false);
 motor RM(PORT6, ratio18_1, false);
 motor RB(PORT20, ratio6_1, false);
@@ -44,7 +41,7 @@ const Dr4bSettings dr4b_settings = {
 // Keep the old names and directions for comparison. Check the hardware when changing mechanisms.
 motor float_intake(PORT18, ratio18_1, true);
 digital_out Grab(Brain.ThreeWirePort.A);
-digital_out Doinker(Brain.ThreeWirePort.G);
+digital_out Rotate(Brain.ThreeWirePort.B);
 limit limit_switch(Brain.ThreeWirePort.H); // Press once before a match to select the next auton.
 
 // Replace these with repeated, physically measured calibration results.

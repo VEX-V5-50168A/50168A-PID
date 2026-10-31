@@ -119,7 +119,7 @@ void usercontrol() {
     const bool r2 = Controller.ButtonR2.pressing();
     const bool up = Controller.ButtonUp.pressing();
     if (l2 && !last_l2) Grab.set(!Grab.value());
-    if (r2 && !last_r2) Doinker.set(!Doinker.value());
+    if (r2 && !last_r2) Rotate.set(!Rotate.value());
     last_l2 = l2;
     last_r2 = r2;
 
