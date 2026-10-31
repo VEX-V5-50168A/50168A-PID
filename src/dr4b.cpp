@@ -8,9 +8,12 @@ namespace {
 bool moving = false;
 Dr4bButtons buttons;            // R1/L1 press and double-click tracking.
 Dr4bBottomFinder bottom_finder; // Notices when the lift sits on its bottom stop.
+bool seeking_top = false;       // Double-click R1: raising on its own until the top limit.
 bool seeking_bottom = false;    // Double-click L1: lowering on its own until the stop is found.
 double seek_started_ms = 0;
 bool seated = false;            // Already found the stop during this lowering: hold, do not push.
+Dr4bJamGuard jam_guard;         // Notices when raising pushes against the top or a jam.
+bool jammed = false;            // Jammed during this press of R1: hold, do not push.
 int bench_which = -1;           // Motor choice of the Brain lift page; -1 = page not driving.
 
 // Averages the motors that are plugged in, so readings still work if one cable comes loose.
@@ -37,9 +40,18 @@ double dr4b_angle() {
   return average(rotation_bar.position(deg), rotation_bar2.position(deg)) / dr4b_gear_ratio;
 }
 
+double dr4b_temperature() {
+  const bool a = rotation_bar.installed(), b = rotation_bar2.installed();
+  const double t1 = a ? rotation_bar.temperature(temperatureUnits::celsius) : 0;
+  const double t2 = b ? rotation_bar2.temperature(temperatureUnits::celsius) : 0;
+  return t1 > t2 ? t1 : t2;
+}
+
 void dr4b_hold() {
-  dr4b_motors.stop(hold);
+  // On the bottom stop the motors coast: holding there only presses into the stop and heats them.
+  dr4b_motors.stop(dr4b_angle() <= dr4b_rest_deg ? coast : hold);
   moving = false;
+  seeking_top = false;
   seeking_bottom = false;
   buttons.auto_move = false;
   bench_which = -1;
@@ -82,38 +94,47 @@ void dr4b_bench(int which, bool up, bool down) {
 void dr4b_driver(bool up, bool down) {
   // timer::system() counts from program start, so presses from an earlier driver period still line up.
   const double now = timer::system();
-  switch (buttons.update(up, down, now, dr4b_settings)) {
+  const Dr4bButtons::Command command = buttons.update(up, down, now, dr4b_settings);
+  switch (command) {
+    // Both trips run through the same speed rules as holding the button (slow zone, top limit),
+    // so they stop where a held R1/L1 would; reaching the end holds the height.
     case Dr4bButtons::start_top:
-      seeking_bottom = false;
-      dr4b_move_to(dr4b_settings.top_deg, dr4b_settings.up_speed, false);
-      return;
     case Dr4bButtons::start_bottom:
-      seeking_bottom = true;
+      seeking_top = command == Dr4bButtons::start_top;
+      seeking_bottom = !seeking_top;
       seek_started_ms = now;
       break;
     case Dr4bButtons::automatic:
-      if (!seeking_bottom) return; // Going to the top: the motors finish on their own, then hold.
       break;
     case Dr4bButtons::manual:
+      seeking_top = false;
       seeking_bottom = false;
       break;
   }
-  if (seeking_bottom && now - seek_started_ms > 3000) {
-    dr4b_hold(); // Same 3 s limit as the trip to the top, in case the lift is jammed.
+  const bool seeking = seeking_top || seeking_bottom;
+  if (seeking && now - seek_started_ms > 3000) {
+    dr4b_hold(); // A jammed lift gives up after 3 s instead of pushing forever.
     return;
   }
-  if (seeking_bottom) {
-    up = false;
-    down = true;
+  if (seeking) {
+    up = seeking_top;
+    down = seeking_bottom;
   }
   if (!down) seated = false; // Lowering stopped: look for the stop again next time.
   if (seated) down = false;  // Still holding L1 on the stop: hold instead of pushing.
+  if (!up) jammed = false;   // R1 released: the next press may try again.
+  if (jammed) up = false;    // Still holding R1 after a jam: hold instead of pushing.
 
   const double angle = dr4b_angle();
   const double speed = dr4b_driver_speed(up, down, angle, dr4b_settings);
   if (bottom_finder.update(speed < 0, angle, dr4b_speed_pct(), now, dr4b_settings)) {
     dr4b_motors.setPosition(0, deg); // The lift is on its bottom stop: this is the true 0.
     seated = true;
+    dr4b_hold();
+    return;
+  }
+  if (jam_guard.update(speed > 0, dr4b_speed_pct(), now)) {
+    jammed = true; // On the mechanical top or stuck: stop pushing at full current.
     dr4b_hold();
     return;
   }

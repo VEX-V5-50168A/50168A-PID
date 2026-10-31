@@ -149,7 +149,8 @@ void usercontrol() {
         last_controller_ms = now;
       } else if (now >= next_screen_ms) {
         Controller.Screen.setCursor(1, 1);
-        Controller.Screen.print("Lift %5ld deg   ", lround(dr4b_angle()));
+        // Lift motor temperature too: V5 motors cut power from about 55 C, so a weak lift may be hot.
+        Controller.Screen.print("Lift %4ld deg %3ldC ", lround(dr4b_angle()), lround(dr4b_temperature()));
         next_screen_ms = now + 200;
         last_controller_ms = now;
       }

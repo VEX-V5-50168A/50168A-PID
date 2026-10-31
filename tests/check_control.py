@@ -171,7 +171,7 @@ int main() {
   Dr4bTopAlert near_top;
   assert(near_top.update(98.5, lift)); // An automatic move that stops just short still buzzes.
 
-  // Double-click: tap (<= 300 ms), release, press again within 300 ms.
+  // Double-click: tap (<= 400 ms), release, press again within 400 ms.
   typedef Dr4bButtons B;
   B b;
   assert(b.update(true, false, 0, lift) == B::manual);       // First press moves by hand.
@@ -193,7 +193,7 @@ int main() {
   B slow;  // Too long between presses.
   slow.update(true, false, 0, lift);
   slow.update(false, false, 100, lift);
-  assert(slow.update(true, false, 500, lift) == B::manual);
+  assert(slow.update(true, false, 550, lift) == B::manual);
   B no_top; // Without a measured top limit, double-click R1 stays manual; L1 still works.
   no_top.update(true, false, 0, unmeasured);
   no_top.update(false, false, 100, unmeasured);
@@ -202,7 +202,20 @@ int main() {
   no_top.update(false, true, 3000, unmeasured);
   no_top.update(false, false, 3100, unmeasured);
   assert(no_top.update(false, true, 3200, unmeasured) == B::start_bottom);
-  std::puts("PASS: joystick curves/mixing, position, heading wrap, wheel offset, PID settling/timeout, DR4B limits/slow zones/bottom finder/top buzz/double-click");
+  // Jam guard: raising while the motors stand still for 500 ms means stop pushing.
+  Dr4bJamGuard jam;
+  assert(!jam.update(true, 0, 0) && !jam.update(true, 1, 480)); // Starting up or stuck: not yet.
+  assert(jam.update(true, 2, 500));                              // 500 ms without moving: jammed.
+  Dr4bJamGuard moving_up;
+  assert(!moving_up.update(true, 0, 0) && !moving_up.update(true, 40, 300)); // Moving resets the timer.
+  assert(!moving_up.update(true, 0, 700) && moving_up.update(true, 0, 1200));
+  Dr4bJamGuard sliding;  // Too heavy and sliding down while R1 is held also counts.
+  sliding.update(true, -10, 0);
+  assert(sliding.update(true, -10, 500));
+  Dr4bJamGuard released;
+  released.update(true, 0, 0);
+  assert(!released.update(false, 0, 600)); // Not raising: never jammed.
+  std::puts("PASS: joystick curves/mixing, position, heading wrap, wheel offset, PID settling/timeout, DR4B limits/slow zones/bottom finder/top buzz/double-click/jam guard");
 }
 ''')
     subprocess.run([

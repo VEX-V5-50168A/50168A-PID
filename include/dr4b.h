@@ -14,7 +14,8 @@ extern const Dr4bSettings dr4b_settings; // Edit the values in src/robot-config.
 extern const double dr4b_gear_ratio;     // Motor degrees per bar degree (60T / 16T), in src/robot-config.cpp.
 
 // Double-click timing: a tap of at most this long, then the next press within this long after release.
-const double dr4b_double_click_ms = 300;
+// 400 ms leaves room for the shoulder buttons and radio delay; 300 ms missed real double-clicks.
+const double dr4b_double_click_ms = 400;
 
 // Finding the bottom: while lowering, the lift may go past 0 (by at most dr4b_seek_deg) until it sits
 // on its bottom stop. Motors slower than dr4b_stall_pct for dr4b_stall_ms mean it is on the stop,
@@ -22,6 +23,15 @@ const double dr4b_double_click_ms = 300;
 const double dr4b_seek_deg = 25;
 const double dr4b_stall_pct = 3;
 const double dr4b_stall_ms = 150;
+
+// Resting on the bottom: at or below this angle the stop carries the lift, so the motors let go
+// (coast) instead of holding. Holding there keeps pressing into the stop and heats the motors.
+const double dr4b_rest_deg = 3;
+
+// Jam guard: raising for dr4b_jam_ms while the motors turn slower than dr4b_stall_pct means the lift
+// is on its mechanical top or stuck. It then stops pushing until R1 is released, instead of stalling
+// at full current (which overheats the motors within a minute or two).
+const double dr4b_jam_ms = 500;
 
 // Driver logic without hardware, so tests can check it on a computer.
 // Returns percent velocity: positive raises, negative lowers, 0 holds the current height.
@@ -49,6 +59,20 @@ struct Dr4bBottomFinder {
     }
     if (still_since_ms < 0) still_since_ms = now_ms;
     return now_ms - still_since_ms >= dr4b_stall_ms;
+  }
+};
+
+// Returns true once raising has been commanded for dr4b_jam_ms while the motors (almost) stand still
+// or even slide down: pushing on would only heat the motors.
+struct Dr4bJamGuard {
+  double slow_since_ms = -1;
+  bool update(bool raising, double speed_pct, double now_ms) {
+    if (!raising || speed_pct > dr4b_stall_pct) {
+      slow_since_ms = -1;
+      return false;
+    }
+    if (slow_since_ms < 0) slow_since_ms = now_ms;
+    return now_ms - slow_since_ms >= dr4b_jam_ms;
   }
 };
 
@@ -130,6 +154,7 @@ void dr4b_init();                     // Call once at startup with the lift full
 void dr4b_driver(bool up, bool down); // Call every driver loop: up = R1, down = L1.
 void dr4b_hold();                     // Hold the current height (also cancels an automatic move).
 double dr4b_angle();                  // Current bar angle in degrees.
+double dr4b_temperature();            // Hotter lift motor in deg C. V5 motors cut power from about 55 C.
 
 // Brain lift page: move the lift at slow_speed within the usual limits. which: 0 = both motors,
 // 1 = rotation_bar (PORT12) only, 2 = rotation_bar2 (PORT13) only. With one motor selected the

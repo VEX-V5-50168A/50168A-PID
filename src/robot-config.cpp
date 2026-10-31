@@ -33,11 +33,11 @@ const double dr4b_gear_ratio = 60.0 / 16.0;
 // DR4B speeds and limits (see include/dr4b.h). Angles are degrees the bar turns; 0 is the bottom.
 const Dr4bSettings dr4b_settings = {
     100, // Raise speed (%).
-    80,  // Lower speed (%). Gravity helps on the way down.
-    0,   // Top limit (bar degrees). 0 = no top limit yet: raise the lift with R1 to just below its
+    60,  // Lower speed (%). Gravity helps on the way down.
+    180,   // Top limit (bar degrees). 0 = no top limit yet: raise the lift with R1 to just below its
          // mechanical top, read "Lift ... deg" on the controller screen, and enter that number here.
-    80,  // Slow speed (%) near the top and bottom, so the lift stops close to its target.
-    35   // Slow zone (bar degrees, about 56 motor degrees): how far from the top/bottom the slow speed starts.
+    40,  // Slow speed (%) near the top and bottom, so the lift stops close to its target.
+    40   // Slow zone (bar degrees, about 56 motor degrees): how far from the top/bottom the slow speed starts.
          // Raise it if the lift still overshoots; lower it if the ends feel sluggish.
 };
 
