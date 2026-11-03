@@ -10,10 +10,10 @@ controller Controller(primary);
 // ratio6_1 is the blue 600 RPM cartridge. Set the external gear ratio separately below.
 motor LF(PORT11, ratio6_1, false);
 motor LM(PORT19, ratio18_1, true);
-motor LB(PORT14, ratio6_1, false);
+motor LB(PORT12, ratio6_1, false);
 motor RF(PORT8, ratio6_1, false);
 motor RM(PORT6, ratio18_1, false);
-motor RB(PORT20, ratio6_1, false);
+motor RB(PORT11, ratio6_1, false);
 
 // DR4B lift: two motors, mounted mirrored on the left and right, so their directions are opposite.
 // Both must raise the lift on R1, or they fight each other. Test each one alone first.
@@ -29,11 +29,11 @@ const double dr4b_gear_ratio = 60.0 / 16.0;
 
 // DR4B speeds and limits (see include/dr4b.h). Angles are degrees the bar turns; 0 is the bottom.
 const Dr4bSettings dr4b_settings = {
-    100, // Raise speed (%).
+    85, // Raise speed (%).
     60,  // Lower speed (%). Gravity helps on the way down.
     165,   // Top limit (bar degrees). 0 = no top limit yet: raise the lift with R1 to just below its
          // mechanical top, read "Lift ... deg" on the controller screen, and enter that number here.
-    50,  // Slow speed (%) near the top and bottom, so the lift stops close to its target.
+    35,  // Slow speed (%) near the top and bottom, so the lift stops close to its target.
     40   // Slow zone (bar degrees, about 56 motor degrees): how far from the top/bottom the slow speed starts.
          // Raise it if the lift still overshoots; lower it if the ends feel sluggish.
 };
