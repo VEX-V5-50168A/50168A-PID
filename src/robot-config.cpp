@@ -18,8 +18,8 @@ motor RB(PORT11, ratio6_1, false);
 // DR4B lift: two motors, mounted mirrored on the left and right, so their directions are opposite.
 // Both must raise the lift on R1, or they fight each other. Test each one alone first.
 // Power on with the lift fully down.
-motor rotation_bar(PORT1, ratio18_1, false);
-motor rotation_bar2(PORT10, ratio18_1, true);
+motor rotation_bar(PORT10, ratio18_1, false);
+motor rotation_bar2(PORT1, ratio18_1, true);
 motor_group dr4b_motors(rotation_bar, rotation_bar2); // Every lift command goes to both motors.
 
 // DR4B gearing: a 16-tooth gear on each motor drives a 60-tooth gear on the bar, so a motor turns
