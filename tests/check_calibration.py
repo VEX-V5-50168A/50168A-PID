@@ -15,13 +15,19 @@ with tempfile.TemporaryDirectory(prefix="50168a-calibration-") as directory:
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <cmath>
 #include <string>
 #include <vector>
+int capture_motor_printf(const char* format, ...);
+#define printf capture_motor_printf
 namespace vex {
 enum rotationUnits { deg };
 enum timeUnits { msec };
 enum brakeType { coast, brake, hold };
-enum class fontType { mono20 };
+enum velocityUnits { rpm };
+enum currentUnits { amp };
+enum temperatureUnits { celsius };
+enum class fontType { mono15, mono20 };
 enum color { black, white };
 extern double now;
 struct timer {
@@ -30,8 +36,10 @@ struct timer {
   double time(timeUnits) { return now - start; }
 };
 struct button { bool value = false; bool pressing() { return value; } };
+struct axis { int reading = 0; int value() { return reading; } };
 struct controller {
   button ButtonX, ButtonY;
+  axis Axis1, Axis3;
 };
 struct screen {
   bool touched = false;
@@ -69,11 +77,23 @@ struct sensor {
   bool isCalibrating() { return calibrating; }
   double rotation(rotationUnits) { return reading; }
 };
-struct motor { int stops = 0; void stop(brakeType) { ++stops; } };
+struct motor {
+  int stops = 0;
+  bool connected = true;
+  double speed = 0;
+  double amps = 0, heat = 25;
+  void stop(brakeType) { ++stops; }
+  bool installed() { return connected; }
+  double velocity(velocityUnits) { return speed; }
+  double current(currentUnits) { return amps; }
+  double temperature(temperatureUnits) { return heat; }
+};
+struct motor_group { int count() { return 3; } };
 }
 enum drive_setup { ZERO_TRACKER_NO_ODOM, TANK_ONE_FORWARD_ROTATION,
   TANK_TWO_ROTATION, HOLONOMIC_TWO_ROTATION };
 struct Drive {
+  vex::motor_group DriveL, DriveR;
   enum drive_setup drive_setup = ZERO_TRACKER_NO_ODOM;
   vex::sensor Gyro, R_ForwardTracker;
   double left = 0, right = 0, tracker = 0;
@@ -87,7 +107,7 @@ struct Drive {
 extern Drive chassis;
 extern vex::brain Brain;
 extern vex::controller Controller;
-extern vex::motor float_intake;
+extern vex::motor float_intake, LF, LM, LB, RF, RM, RB;
 void dr4b_hold();
 ''')
     (tmp / "check.cpp").write_text(r'''
@@ -99,11 +119,20 @@ void dr4b_hold();
 #include "lift_page.h"
 #include <cassert>
 #include <limits>
+std::vector<std::string> motor_logs;
+int capture_motor_printf(const char* format, ...) {
+  char buffer[768];
+  va_list args; va_start(args, format);
+  const int count = vsnprintf(buffer, sizeof(buffer), format, args);
+  va_end(args);
+  motor_logs.emplace_back(buffer);
+  return count;
+}
 double vex::now = 0;
 Drive chassis;
 vex::brain Brain;
 vex::controller Controller;
-vex::motor float_intake;
+vex::motor float_intake, LF, LM, LB, RF, RM, RB;
 int lift_holds = 0;
 void dr4b_hold() { ++lift_holds; }
 const Dr4bSettings dr4b_settings = {100, 60, 95, 25, 15};
@@ -165,6 +194,26 @@ int main() {
   down(240, 210);
   assert(selection == 0);
   release();
+  Controller.Axis3.reading = 10; Controller.Axis1.reading = -7;
+  LF.speed = 28; RF.speed = 46; LM.connected = false;
+  tick();
+  assert(displays("Split Arcade") && displays("F/T: +10/  -7"));
+  assert(displays("28/   46") && displays("L(14/13/12):101"));
+  assert(motor_logs.empty());
+  LM.connected = true; LM.speed = -40; LM.amps = 2.5; LM.heat = 50;
+  vex::now = 200; tick();
+  assert(motor_logs.size() == 1);
+  assert(motor_logs.back().find("DRV F=10 T=-7") != std::string::npos);
+  assert(motor_logs.back().find("N=3/3") != std::string::npos);
+  assert(motor_logs.back().find("L13=-40,2500,50") != std::string::npos);
+  vex::now = 399; tick();
+  assert(motor_logs.size() == 1); // Do not flood the controller's serial connection.
+  vex::now = 400; tick();
+  assert(motor_logs.size() == 2);
+  LM.speed = LM.amps = 0; LM.heat = 25;
+  Controller.Axis3.reading = 0; Controller.Axis1.reading = 0;
+  LF.speed = RF.speed = 0; LM.connected = true;
+  tick();
   tap(brain_ui::next);
   assert(selection == 1);
   down(240, 210); // Home Calibrate overlaps Reset/Start: consume the entry tap.

@@ -85,6 +85,15 @@ The six legacy High Stakes routines marked `HS` remain migration references and 
 ## Driver controls
 
 - Split-stick Arcade: left stick up/down drives forward/backward; right stick left/right turns.
+- The Brain home menu is labelled `Split Arcade`. `F/T` shows raw forward/turn stick readings;
+  `RPM LF/RF` compares the front motors on ports 14 and 16. The motor connection digits follow
+  the listed port order: `1` means detected, `0` means missing. With the right stick centered,
+  a turn reading between -5 and +5 is ignored. Use these readings to separate unintended steering
+  from missing motors or unequal mechanical response before applying a side-speed correction.
+  While the home menu is visible, the serial terminal also reports a `DRV` line five times per second.
+  Each motor entry is `signed RPM,milliamps,temperature C`, labelled by side and port (for example `L13`).
+  `N` reports how many motor objects are actually present in each drive group; the intended count is `3/3`.
+  This exposes all six motors, including the middle motors, for comparing direction, load and thermal limits.
 - Driver arcade uses a continuous 5% deadband and a linear/cubic joystick curve.
   In `main.cpp`'s `usercontrol()`, `throttle_curve = 0.00` and `turn_curve = 0.70`:
   0 is linear after deadband remapping; 1 is cubic, giving finer small inputs.

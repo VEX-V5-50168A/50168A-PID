@@ -133,7 +133,7 @@ void usercontrol() {
     if (Controller.ButtonL2.pressing()) {
       float_intake.spin(reverse, 80, pct);
     } else if (Controller.ButtonR2.pressing()) {
-      float_intake.spin(forward, 70, pct);
+      float_intake.spin(forward, 100, pct);
     } else {
       float_intake.stop(brake);
     }

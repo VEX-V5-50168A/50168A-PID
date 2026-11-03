@@ -16,17 +16,39 @@ struct MenuState {
   bool initialized = false;
   bool touch = false, next = false, previous = false;
   int last_auton = 0;
+  vex::timer motor_log_timer;
 };
 MenuState state;
 
 void draw_menu(int selection, bool imu_ready) {
   brain_ui::begin_frame();
-  Brain.Screen.printAt(10, 28, "50168A / Auton selection");
+  Brain.Screen.printAt(10, 28, "50168A / Split Arcade");
   Brain.Screen.printAt(10, 62, "%d / %d  %s", selection + 1,
                        calibration_selection_start, auton_names[selection]);
   Brain.Screen.printAt(10, 94, true, "IMU: %s", imu_ready ? "ready" : "not ready");
   Brain.Screen.printAt(10, 122, "Heading: %.1f deg", chassis.get_absolute_heading());
-  Brain.Screen.printAt(10, 164, "Tap Calibrate to pause and set up");
+  Brain.Screen.setFont(vex::fontType::mono15);
+  Brain.Screen.printAt(10, 144, "F/T:%+4ld/%+4ld  RPM LF/RF:%5.0f/%5.0f",
+      static_cast<long>(Controller.Axis3.value()), static_cast<long>(Controller.Axis1.value()),
+      LF.velocity(vex::rpm), RF.velocity(vex::rpm));
+  Brain.Screen.printAt(10, 164, "N:%ld/%ld L(14/13/12):%d%d%d R(16/15/11):%d%d%d",
+      static_cast<long>(chassis.DriveL.count()), static_cast<long>(chassis.DriveR.count()),
+      LF.installed(), LM.installed(), LB.installed(), RF.installed(), RM.installed(), RB.installed());
+  Brain.Screen.setFont(vex::fontType::mono20);
+  if (state.motor_log_timer.time(vex::msec) >= 200) {
+    state.motor_log_timer.reset();
+    // Each motor reports signed RPM, milliamps, and degrees C; no drive commands are changed.
+    printf("DRV F=%ld T=%ld N=%ld/%ld L14=%ld,%ld,%ld L13=%ld,%ld,%ld L12=%ld,%ld,%ld R16=%ld,%ld,%ld R15=%ld,%ld,%ld R11=%ld,%ld,%ld\n",
+        static_cast<long>(Controller.Axis3.value()), static_cast<long>(Controller.Axis1.value()),
+        static_cast<long>(chassis.DriveL.count()), static_cast<long>(chassis.DriveR.count()),
+        lround(LF.velocity(vex::rpm)), lround(LF.current(vex::amp) * 1000), lround(LF.temperature(vex::celsius)),
+        lround(LM.velocity(vex::rpm)), lround(LM.current(vex::amp) * 1000), lround(LM.temperature(vex::celsius)),
+        lround(LB.velocity(vex::rpm)), lround(LB.current(vex::amp) * 1000), lround(LB.temperature(vex::celsius)),
+        lround(RF.velocity(vex::rpm)), lround(RF.current(vex::amp) * 1000), lround(RF.temperature(vex::celsius)),
+        lround(RM.velocity(vex::rpm)), lround(RM.current(vex::amp) * 1000), lround(RM.temperature(vex::celsius)),
+        lround(RB.velocity(vex::rpm)), lround(RB.current(vex::amp) * 1000), lround(RB.temperature(vex::celsius)));
+    fflush(stdout);
+  }
   brain_ui::button(brain_ui::previous, "< Prev");
   brain_ui::button(brain_ui::calibrate, "Calibrate", true, true);
   brain_ui::button(brain_ui::next, "Next >");
