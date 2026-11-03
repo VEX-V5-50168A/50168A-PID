@@ -3,8 +3,9 @@
 This project migrates your High Stakes code to JAR-Template **v1.2.0**, with English comments.
 It is a separate copy; the original project in Downloads is unchanged.
 
-**Current setup: six drive motors, an IMU on PORT3, and a two-motor DR4B lift on PORT1 / PORT10, with no tracking wheel or field X/Y tracking enabled.**
-Motor encoders estimate distance, the IMU measures heading, and PID controls the motors.
+**Configured setup: six drive motors, an IMU on PORT21, two centered 2-inch tracking wheels (forward on PORT19, sideways on PORT20), and a two-motor DR4B lift on PORT10 / PORT1.**
+Tracking wheels measure travel, the IMU measures heading, and PID controls the motors. X/Y tracking starts at the autonomous entry.
+This configuration still needs downloading and physical checks of tracker signs and center offsets.
 The default selection is `Override (empty)`. Its autonomous routine is ready for you to write.
 
 ## Where to start
@@ -26,13 +27,14 @@ overwrites the lift command every loop, so the lift does not move (and the drive
 
 | Device | Port | Settings |
 | --- | --- | --- |
-| Left front / middle / rear | 11 / **19 (TODO)** / **14 (TODO)** | Front/rear blue 600 RPM. Middle 200 RPM (`ratio18_1`), reversed. Middle port not confirmed; rear is not wired yet: PORT14 is a placeholder |
-| Right front / middle / rear | 8 / 6 / 20 | Front/rear blue 600 RPM. Middle 200 RPM (`ratio18_1`) |
-| IMU | 3 | Keep still during startup calibration |
-| rotation_bar / rotation_bar2 (DR4B lift) | 1 / 10 | Green 200 RPM cartridges, mounted mirrored, so rotation_bar2 is reversed. Replaces the old conveyor |
+| Left front / middle / rear | 14 / 13 / 12 | Front/rear blue 600 RPM. Middle 200 RPM (`ratio18_1`). All three reversed based on the observed wheel directions |
+| Right front / middle / rear | 16 / 15 / 11 | Front/rear blue 600 RPM. Middle 200 RPM (`ratio18_1`). All three non-reversed |
+| IMU | 21 | Keep still during startup calibration |
+| Forward tracking wheel | 19 | 2 inches; reported clockwise for forward travel. Verify the converted forward reading increases |
+| Sideways tracking wheel | 20 | 2 inches; initial signed diameter is -2 to match the reported counterclockwise rotation when moving right. Verify the converted sideways reading increases |
+| rotation_bar / rotation_bar2 (DR4B lift) | 10 / 1 | Green 200 RPM cartridges, mounted mirrored, so rotation_bar2 is reversed. Replaces the old conveyor |
 | float_intake | 18 | Old intake, green 200 RPM cartridge |
-| Grab / Doinker pneumatics | Three-wire A / G | Old clamp and lever mechanisms |
-| Auton selection limit switch | Three-wire H | Press once to advance the selection |
+| Grab / Rotate pneumatics | Three-wire A / B | Clamp and Rotate mechanisms |
 
 The **3.25-inch** drive wheel diameter, **0.75** external gear ratio, and all PID settings come from the old robot.
 Update the configuration and retune whenever the new robot's ports, wheels, gearing, weight, or mechanisms change.
@@ -78,15 +80,15 @@ The `Override (empty)` selection calls this routine. Rename that entry in `src/b
 While disabled or running standalone (without field control or a competition switch), tap **Prev / Next**
 on the Brain to select an auton, or **Calibrate** to open calibration directly.
 Controller X/Y remain optional next/previous menu shortcuts; calibration itself needs no controller.
-The optional physical switch on Brain three-wire port H also selects the next entry; H is not a controller button.
 The six legacy High Stakes routines marked `HS` remain migration references and have not been redesigned for Override.
 
 ## Driver controls
 
-- Left stick up/down drives forward/backward; right stick left/right turns.
+- Split-stick Arcade: left stick up/down drives forward/backward; right stick left/right turns.
 - Driver arcade uses a continuous 5% deadband and a linear/cubic joystick curve.
-  In `main.cpp`'s `usercontrol()`, `throttle_curve = 0.50` and `turn_curve = 0.70`:
+  In `main.cpp`'s `usercontrol()`, `throttle_curve = 0.00` and `turn_curve = 0.70`:
   0 is linear after deadband remapping; 1 is cubic, giving finer small inputs.
+  Linear throttle gives small inputs more drive voltage for starting both sides.
   Full stick keeps full output. Forward/reverse and left/right are symmetric.
   Combined throttle/turn is scaled together to keep both sides within +/-12 V
   without clipping away their steering ratio. This changes joystick sensitivity;
@@ -177,31 +179,34 @@ Targets are kept between 0 and `top_deg`. The lift holds its height after each m
 `dr4b_move_to(0)` goes to the current 0 without re-zeroing; re-zeroing happens in driver control.
 The old conveyor commands were removed from the six legacy High Stakes routes; their waits are unchanged.
 
-## Adding one tracking wheel later
+## Two tracking wheels and odometry
 
-A forward tracking wheel is a **small, freely rolling wheel that touches the floor independently of the drive motors**, connected to a Rotation Sensor.
-The IMU measures heading, the tracking wheel measures forward/backward travel, and JAR combines them to estimate position.
+Both tracking wheels are **freely rolling wheels independent of the drive motors**. PORT19 measures forward/backward travel;
+PORT20 measures sideways travel. `TANK_TWO_ROTATION` selects this odometry setup; driver control remains left stick forward/backward,
+right stick turning. Tracking measurements alone do not automatically correct a manual-driving heading drift.
 
-In `robot-config.cpp`:
+Both physical wheels are 2 inches in diameter. The forward signed diameter starts at `+2`; the sideways signed diameter starts at `-2`
+from the reported shaft directions. The sign reverses the converted distance, not the physical wheel size. Clockwise/counterclockwise
+descriptions depend on the viewing side, so verify readings before running a route:
 
-1. Change `ZERO_TRACKER_NO_ODOM` to `TANK_ONE_FORWARD_ROTATION`.
-2. Replace the forward sensor's **placeholder** PORT4 with its actual port, and enter the measured wheel diameter and lateral offset.
-   The current `2.75` diameter and `0` offset are also unmeasured placeholders.
-3. Push the robot by hand to check direction: forward travel should increase the forward reading. Turn the robot to verify the offset.
-   If the forward reading decreases, negate `calibration_config.forward_tracker_diameter` to reverse the distance sign.
-4. Rebuild/upload the sensor configuration. While disabled or running standalone, tap **Calibrate**, then **Distance** on the Brain.
+1. Push forward by hand: the converted forward reading must increase. If it decreases, negate `calibration_config.forward_tracker_diameter`.
+2. Push right by hand: the converted sideways reading must increase. If it decreases, change the sideways diameter in the Drive constructor from `-2` to `+2`.
+3. Both offsets start at zero based on the reported center mounting. The forward offset is the wheel's left/right distance from the rotation center;
+   the sideways offset is its front/back distance. Zero is correct only when each wheel's measurement axis passes through that center.
+   Rotate in place and check that estimated X/Y stays near the same position; measure and update offsets if it does not.
+4. After downloading the sensor configuration, while disabled or running standalone, tap **Calibrate**, then **Distance** on the Brain.
    Measure a straight 48-inch path using the same fixed point on the chassis at both ends. Tap **Start** at the start,
    push straight with the tracker in continuous contact, stop at the end, and tap **Finish**.
    The `Fwd diameter` result is the suggested effective tracker diameter; repeat forward and backward trials,
    copy a consistent result into `calibration_config.forward_tracker_diameter`, then rebuild/upload again.
    This calibrates distance scale. Measure the lateral offset separately and check that rotating in place
    produces little change in the estimated chassis-center X/Y position. This screen calibrates only the forward tracker.
-5. `set_coordinates(0, 0, 0)` in `main.cpp` will start position tracking. Set the actual starting pose for your route.
+5. `set_coordinates(0, 0, 0)` at the autonomous entry in `main.cpp` starts position tracking. Set the actual starting pose for your route.
 6. `drive_distance(24)` now automatically uses the available forward Rotation Sensor for signed forward travel.
    You can also use `drive_to_point(x, y)` or `drive_to_pose(x, y, angle)`. Still call `drive_stop()` when stopping.
 
 In JAR coordinates, 0 degrees points along +Y, and 90 degrees points along +X.
-One forward tracking wheel cannot directly measure sideways slip. The middle traction wheels can reduce that slip but cannot eliminate it.
+The sideways wheel measures lateral travel; it does not make the drivetrain capable of powered sideways motion.
 **`drive_distance()` prefers a configured, installed forward Rotation Sensor** in `TANK_ONE_FORWARD_ROTATION`,
 `TANK_TWO_ROTATION`, or `HOLONOMIC_TWO_ROTATION`, with valid tracker dimensions and a ready IMU.
 Every 10 ms control iteration it reads the wheel and compensates its turning arc using the IMU and lateral offset.
@@ -215,8 +220,8 @@ Coordinate-based motions continue to use the background tracked position; this f
 These readings provide live distance feedback, not automatic wheel-diameter calibration: measured ground distance
 is still needed to establish the scale. An installed sensor cannot detect that its wheel has lifted off the floor.
 
-To estimate X/Y without a tracking wheel, select `ZERO_TRACKER_ODOM` and enter the positive distance from the tracking center to the right drive wheel.
-That measurement was not provided, so this migration retains the original no-odometry configuration.
+Inactive three-wire encoder objects occupy the unused C/D and E/F pairs, preserving pneumatic outputs A/B.
+Revisit their allocation before wiring another three-wire device to C, D, E, or F.
 
 ## Migration changes
 

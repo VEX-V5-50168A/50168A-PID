@@ -51,8 +51,14 @@ int SidewaysTracker_port, float SidewaysTracker_diameter, float SidewaysTracker_
   DriveRB(abs(DriveRB_port), is_reversed(DriveRB_port)),
   R_ForwardTracker(ForwardTracker_port),
   R_SidewaysTracker(SidewaysTracker_port),
-  E_ForwardTracker(ThreeWire.Port[to_port(ForwardTracker_port)]),
-  E_SidewaysTracker(ThreeWire.Port[to_port(SidewaysTracker_port)])
+  // Smart-port numbers must not select 3-wire pins for inactive encoder objects.
+  // shortcut: inactive encoders use free C/D and E/F; revisit before wiring devices to those pins.
+  E_ForwardTracker(ThreeWire.Port[(drive_setup == TANK_ONE_FORWARD_ENCODER ||
+      drive_setup == TANK_TWO_ENCODER || drive_setup == HOLONOMIC_TWO_ENCODER)
+      ? to_port(ForwardTracker_port) : 2]),
+  E_SidewaysTracker(ThreeWire.Port[(drive_setup == TANK_ONE_SIDEWAYS_ENCODER ||
+      drive_setup == TANK_TWO_ENCODER || drive_setup == HOLONOMIC_TWO_ENCODER)
+      ? to_port(SidewaysTracker_port) : 4])
 {
     if (drive_setup == TANK_ONE_FORWARD_ENCODER || drive_setup == TANK_ONE_FORWARD_ROTATION || drive_setup == ZERO_TRACKER_ODOM){
       odom.set_physical_distances(ForwardTracker_center_distance, 0);

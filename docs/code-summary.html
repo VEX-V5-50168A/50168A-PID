@@ -252,7 +252,7 @@ svg .lb2 { fill: var(--ink-2); font: 400 9px var(--body); }
     </dl>
   </header>
 
-  <p class="hw"><strong>What the code controls:</strong> 6-motor tank drive (3.25 in wheels) · inertial sensor (IMU) on port 3 · DR4B lift, 2 motors through 16:60 gears · intake motor · Grab and Doinker pistons · routine-select button on port H</p>
+  <p class="hw"><strong>What the code controls:</strong> 6-motor drive with split-stick Arcade (3.25 in wheels) · inertial sensor (IMU) on port 21 · DR4B lift, 2 motors through 16:60 gears · intake motor · Grab and Rotate pistons</p>
 
   <section aria-labelledby="h-flow">
     <h2 id="h-flow">How a match runs <span class="src">main.cpp</span></h2>
@@ -302,7 +302,7 @@ svg .lb2 { fill: var(--ink-2); font: 400 9px var(--body); }
    <span class="k">or</span> 5 s have passed       <span class="c">(turns: 3 s), then move on</span></pre>
         <p>P pushes harder when far from the target, D eases off as the robot closes in, and I adds a small push if it stalls just short. The timeout stops a blocked robot from freezing the routine.</p>
       </div>
-      <p class="sensors"><strong>Sensors used:</strong> motor encoders (distance, lift angle) · inertial sensor (heading) · limit switch (routine select). <strong>Planned:</strong> tracking wheel (code ready, not fitted). <strong>Not used:</strong> vision, distance sensors.</p>
+      <p class="sensors"><strong>Configured sensors:</strong> two centered 2-inch tracking wheels (port 19 forward, port 20 sideways) · inertial sensor (heading) · motor encoders (distance fallback, lift angle). Tracker directions and center offsets still need physical checks. <strong>Not used:</strong> vision, distance sensors.</p>
     </section>
 
     <section aria-labelledby="h-field">
@@ -427,9 +427,9 @@ svg .lb2 { fill: var(--ink-2); font: 400 9px var(--body); }
           <text class="lb" x="128" y="98" text-anchor="end"><tspan class="k">Left stick ↕</tspan>  Drive</text>
           <text class="lb2" x="128" y="108" text-anchor="end">forward / backward</text>
           <text class="lb" x="128" y="126" text-anchor="end"><tspan class="k">Up ▲</tspan>  Quick spin turn</text>
-          <text class="lb2" x="128" y="136" text-anchor="end">0.54 s; a stick cancels it</text>
+          <text class="lb2" x="128" y="136" text-anchor="end">0.54 s; sticks cancel</text>
 
-          <text class="lb" x="302" y="35"><tspan class="k">R2</tspan>  Doinker piston</text>
+          <text class="lb" x="302" y="35"><tspan class="k">R2</tspan>  Rotate piston</text>
           <text class="lb2" x="302" y="45">tap: toggle arm</text>
           <text class="lb" x="302" y="64"><tspan class="k">R1</tspan>  Lift up (hold)</text>
           <text class="lb2" x="302" y="74">double-tap: all the way up</text>
@@ -446,7 +446,7 @@ svg .lb2 { fill: var(--ink-2); font: 400 9px var(--body); }
     <section aria-labelledby="h-assist">
       <h2 id="h-assist">Driver-assist features <span class="src">util.cpp · dr4b.h</span></h2>
       <ul class="assists">
-        <li><strong>Smooth stick curve.</strong> Small stick moves give fine control; full stick is still full power. Half stick gives about 29% drive and 22% turn power.</li>
+        <li><strong>Linear drive, soft turning.</strong> Forward/backward is linear after the dead zone; turning keeps a softer curve. Half stick gives about 47% drive and 22% turn power.</li>
         <li><strong>Dead zone.</strong> Stick readings under 5% are ignored, so a resting stick never creeps the robot.</li>
         <li><strong>Steering-safe mixing.</strong> If drive plus turn asks for more than full power, both shrink together, so the turn keeps its shape.</li>
         <li><strong>Lift guard rails.</strong> Stops at the bottom and the top limit, slows near the ends, and holds its height when you let go.</li>

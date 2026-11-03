@@ -14,7 +14,7 @@ static_assert(sizeof(auton_names) / sizeof(auton_names[0]) == calibration_select
 
 struct MenuState {
   bool initialized = false;
-  bool touch = false, next = false, previous = false, select = false;
+  bool touch = false, next = false, previous = false;
   int last_auton = 0;
 };
 MenuState state;
@@ -39,17 +39,14 @@ int brain_menu_tick(int selection, bool allowed, bool imu_ready, bool motors_ena
   const bool touching = Brain.Screen.pressing();
   const bool next = Controller.ButtonX.pressing();
   const bool previous = Controller.ButtonY.pressing();
-  const bool select = limit_switch.pressing();
   brain_ui::Touch touch(allowed && state.initialized && touching && !state.touch,
                         Brain.Screen.xPosition(), Brain.Screen.yPosition());
-  const bool next_edge = state.initialized &&
-      ((next && !state.next) || (select && !state.select));
+  const bool next_edge = state.initialized && next && !state.next;
   const bool previous_edge = state.initialized && previous && !state.previous;
   state.initialized = true;
   state.touch = touching;
   state.next = next;
   state.previous = previous;
-  state.select = select;
 
   if (!allowed) {
     calibration_tick(-1, false, imu_ready);
@@ -68,7 +65,7 @@ int brain_menu_tick(int selection, bool allowed, bool imu_ready, bool motors_ena
   }
 
   if (selection < calibration_selection_start) state.last_auton = selection;
-  // Keep the existing optional controller/switch shortcuts for menu selection.
+  // Keep the existing optional controller shortcuts for menu selection.
   if (next_edge != previous_edge) {
     const int count = calibration_selection_start + 3;
     selection = (selection + (next_edge ? 1 : count - 1)) % count;

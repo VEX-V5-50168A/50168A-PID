@@ -6,15 +6,15 @@ using namespace vex;
 brain Brain;
 controller Controller(primary);
 
-// Keep the High Stakes wiring. true reverses a motor; both sides must drive forward together.
+// Drive wiring: true reverses a motor so positive input moves both sides forward.
 // ratio6_1 is the blue 600 RPM cartridge. Set the external gear ratio separately below.
-motor LF(PORT11, ratio6_1, false);
-motor LM(PORT19, ratio18_1, true);
-motor LB(PORT12, ratio6_1, false);
-motor RF(PORT8, ratio6_1, false);
-motor RM(PORT6, ratio18_1, false);
+motor LF(PORT14, ratio6_1, true);
+motor LM(PORT13, ratio18_1, true);
+motor LB(PORT12, ratio6_1, true);
+motor RF(PORT16, ratio6_1, false);
+motor RM(PORT15, ratio18_1, false);
 motor RB(PORT11, ratio6_1, false);
-
+motor float_intake(PORT9, ratio6_1, true);
 // DR4B lift: two motors, mounted mirrored on the left and right, so their directions are opposite.
 // Both must raise the lift on R1, or they fight each other. Test each one alone first.
 // Power on with the lift fully down.
@@ -39,7 +39,6 @@ const Dr4bSettings dr4b_settings = {
 };
 
 // Keep the old names and directions for comparison. Check the hardware when changing mechanisms.
-motor float_intake(PORT18, ratio18_1, true);
 digital_out Grab(Brain.ThreeWirePort.A);
 digital_out Rotate(Brain.ThreeWirePort.B);
 
@@ -47,33 +46,30 @@ digital_out Rotate(Brain.ThreeWirePort.B);
 const CalibrationConfig calibration_config = {
     3.25, // Drive wheel effective diameter in inches.
     360,  // Raw IMU degrees reported for one physical full turn.
-    2.75  // Forward tracker diameter: unused placeholder until a tracker is fitted.
+    2.0   // Forward tracking wheel diameter (inches); verify effective diameter by measured travel.
 };
 
 // Define chassis after the motors so they are initialized before the chassis is constructed.
-// Current setup: motor encoders measure distance, and the IMU measures heading; no field X/Y tracking.
-// For one forward tracking wheel, select TANK_ONE_FORWARD_ROTATION and enter measured sensor settings.
-// ZERO_TRACKER_ODOM also works without a tracking wheel, but requires the right drive wheel offset.
+// Two 2-inch tracking wheels plus the IMU provide field X/Y tracking during autonomous.
+// Zero offsets assume both measurement axes pass through the chassis rotation center.
 Drive chassis(
-    ZERO_TRACKER_NO_ODOM,
+    TANK_TWO_ROTATION,
     motor_group(LF, LM, LB),
     motor_group(RF, RM, RB),
-    PORT3, // IMU, not a Rotation Sensor. Keep the robot still during startup calibration.
+    PORT21, // IMU, not a Rotation Sensor. Keep the robot still during startup calibration.
     calibration_config.drive_wheel_diameter,
     0.75,  // External gear ratio: driving gear teeth / driven gear teeth. Retained from the old robot.
     calibration_config.gyro_scale,
 
-    // These four ports are only used for holonomic drive. This project uses a tank drivetrain.
-    PORT2, PORT8, PORT17, PORT20,
+    // Inactive holonomic motor objects: keep these on unused ports, away from the sensors.
+    PORT3, PORT4, PORT5, PORT6,
 
-    // Unused tracking wheel placeholders below; these are not measured settings for your robot.
-    PORT4, // Placeholder port for the forward Rotation Sensor; replace with its actual available port.
-    calibration_config.forward_tracker_diameter, // Negate if forward travel decreases the sensor reading.
-    0,     // Lateral offset from the tracking center to the forward wheel: right positive, left negative (inches).
-           // For ZERO_TRACKER_ODOM, enter the positive distance from the center to the right drive wheel here.
-    PORT5, // Placeholder sideways sensor; ignored in one-forward-wheel mode.
-    2.75,
-    0      // Forward/backward offset of the sideways wheel; ignored in one-forward-wheel mode.
+    PORT19, // Forward tracker: reported clockwise when moving forward.
+    calibration_config.forward_tracker_diameter, // Forward travel must increase the converted reading.
+    0,     // Lateral offset (inches); verify the wheel's measurement axis passes through the rotation center.
+    PORT20, // Sideways tracker: reported counterclockwise when moving right.
+    -2.0,   // Initial sign from the reported direction; verify rightward travel increases the converted reading.
+    0       // Longitudinal offset (inches); verify by rotating in place without an X/Y position change.
 );
 
 void vexcodeInit() {

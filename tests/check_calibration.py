@@ -89,7 +89,6 @@ extern vex::brain Brain;
 extern vex::controller Controller;
 extern vex::motor float_intake;
 void dr4b_hold();
-extern vex::button limit_switch;
 ''')
     (tmp / "check.cpp").write_text(r'''
 #include "vex.h"
@@ -119,7 +118,6 @@ int dr4b_motor_port(int which) { return which == 1 ? 1 : 10; }
 double dr4b_motor_angle(int which) { return which == 1 ? 40.0 : 41.5; }
 double dr4b_angle() { return 40.75; }
 bool motors_on = true;
-vex::button limit_switch;
 const CalibrationConfig calibration_config = {3.25f, 360.f, 2.75f};
 int selection = 0;
 bool disabled = true, imu_ready = true;
@@ -313,9 +311,9 @@ int main() {
   assert(selection == 2);
   press(Controller.ButtonY);
   assert(selection == 1);
-  limit_switch.value = true; tick(); tick();
+  Controller.ButtonX.value = true; tick(); tick();
   assert(selection == 2);
-  limit_switch.value = false; tick();
+  Controller.ButtonX.value = false; tick();
   tap(brain_ui::previous); tap(brain_ui::previous);
   assert(selection == 0);
   tap(brain_ui::previous);

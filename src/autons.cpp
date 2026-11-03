@@ -42,7 +42,7 @@ void override_auton() {
 // All six High Stakes routes are retained below. Calls are migrated; these are not Override routes.
 // The new drive_distance(distance) defaults to the measured heading; the old version used the last target.
 // Use explicit distance/heading arguments and stop after each segment to preserve the old route intent.
-// Grab is the clamp pneumatic; Doinker is the old lever. Mechanism names and directions match the old robot.
+// Grab is the clamp pneumatic; Rotate is the former Doinker lever.
 // The old conveyor was replaced by the DR4B, so its commands were removed; the waits around them remain.
 // wait(..., sec) uses seconds; wait(..., msec) uses milliseconds. Do not confuse the units.
 
@@ -152,7 +152,7 @@ void L_right_AWP(){
 
 void skills_auton(){
   Grab.set(false);
-  Doinker.set(false);
+  Rotate.set(false);
   wait(.75,sec);
   //End Wall Stake
   chassis.drive_distance(6, 0);
@@ -185,13 +185,13 @@ void skills_auton(){
   chassis.drive_distance(53, 0);//Removes ringsin the way
   chassis.drive_stop(hold);
   wait(1,msec);
-  Doinker.set(true);
+  Rotate.set(true);
   chassis.drive_with_voltage(12, -12); // Retained from the old route: the next line immediately overrides this command, so it is not a sustained spin.
   chassis.drive_distance(-3, 0);
   chassis.drive_stop(hold);
   wait(1.7, sec);//spin to get rid of rings
   chassis.drive_with_voltage(0,0);
-  Doinker.set(false);
+  Rotate.set(false);
   chassis.turn_to_angle(110); // Grab facing the mogo
   chassis.drive_stop(hold);
   chassis.drive_distance(-8, 110); // Back up to grab mogo
@@ -225,7 +225,7 @@ void skills_auton(){
 
 
 void red_AWP(){
- Doinker.set(false);
+ Rotate.set(false);
  /*
  double FieldLength = 153;
  double tileLength = FieldLength/6;
@@ -258,7 +258,7 @@ void red_AWP(){
  chassis.turn_to_angle(65);
  chassis.drive_stop(hold);
  float_intake.stop(brake);
- Doinker.set(true);
+ Rotate.set(true);
  chassis.drive_distance(30, 65);
  chassis.drive_stop(hold);
  chassis.drive_with_voltage(12, -12);
@@ -266,7 +266,7 @@ void red_AWP(){
  chassis.drive_with_voltage(0,0);
  chassis.turn_to_angle(215);
  chassis.drive_stop(hold);
- Doinker.set(false);
+ Rotate.set(false);
  chassis.drive_distance(36, 215);
  chassis.drive_stop(hold);
  chassis.drive_distance(14, 215);

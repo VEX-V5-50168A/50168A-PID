@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the real Drive distance loop with simulated VEX devices."""
+"""Exercise real driver inputs and the Drive distance loop with simulated VEX devices."""
 import os
 from pathlib import Path
 import subprocess
@@ -19,7 +19,7 @@ enum voltageUnits { volt };
 enum directionType { fwd, reverse };
 enum brakeType { brake, coast, hold };
 enum controllerType { primary };
-enum port { PORT22 = 22 };
+enum port { PORT19 = 18, PORT20 = 19, PORT21 = 20, PORT22 = 21 };
 struct motor {
   motor(int = 0, bool = false) {}
   void spin(directionType, float, voltageUnits) {}
@@ -40,24 +40,27 @@ struct inertial {
   void setRotation(float value, rotationUnits) { reading = value; }
 };
 struct rotation {
+  int port;
   float reading = 0;
   bool connected = true;
   int reads = 0;
-  rotation(int = 0) {}
+  rotation(int port = 0) : port(port) {}
   bool installed() { return connected; }
   float position(rotationUnits) { ++reads; return reading; }
 };
 struct encoder {
-  encoder(int = 0) {}
+  int pin;
+  encoder(int pin = 0) : pin(pin) {}
   float position(rotationUnits) { return 0; }
 };
 struct triport {
-  int Port[8] = {};
+  int Port[8] = {0, 1, 2, 3, 4, 5, 6, 7};
   triport(int) {}
 };
-struct axis { float value() { return 0; } };
+extern float controller_axes[4];
+struct axis { int index; float value() { return controller_axes[index]; } };
 struct controller {
-  axis Axis1, Axis2, Axis3, Axis4;
+  axis Axis1{0}, Axis2{1}, Axis3{2}, Axis4{3};
   controller(controllerType) {}
 };
 extern std::function<void()> on_sleep;
@@ -80,6 +83,7 @@ extern Drive chassis;
 #include <cassert>
 #include <cstdio>
 std::function<void()> vex::on_sleep;
+float vex::controller_axes[4] = {};
 // Unit conversion of 1 inch per sensor degree simplifies the simulations.
 Drive chassis(ZERO_TRACKER_NO_ODOM, motor_group(), motor_group(), 3,
               360.f / M_PI, 1, 360, 2, 8, 17, 20,
@@ -122,6 +126,58 @@ void drive_with_slip(enum drive_setup mode, int direction, bool explicit_heading
   assert(chassis.R_ForwardTracker.reads > 0);
 }
 int main() {
+  // Real tracker conversion: one forward turn and one reversed sideways turn
+  // each measure a 2-inch wheel circumference, on independent sensor ports.
+  Drive centered(TANK_TWO_ROTATION, motor_group(), motor_group(), PORT21,
+                 3.25f, .75f, 360, 2, 3, 4, 5, PORT19, 2, 0, PORT20, -2, 0);
+  assert(centered.R_ForwardTracker.port == PORT19 && centered.R_SidewaysTracker.port == PORT20);
+  assert(centered.E_ForwardTracker.pin == 2 && centered.E_SidewaysTracker.pin == 4);
+  Odom centered_pose;
+  centered_pose.set_physical_distances(0, 0);
+  centered_pose.set_position(0, 0, 0, 0, 0);
+  centered.R_ForwardTracker.reading = 360;
+  centered_pose.update_position(centered.get_ForwardTracker_position(), centered.get_SidewaysTracker_position(), 0);
+  assert(std::fabs(centered_pose.X_position) < .001f);
+  assert(std::fabs(centered_pose.Y_position - 2 * M_PI) < .001f);
+  centered.R_SidewaysTracker.reading = -360;
+  centered_pose.update_position(centered.get_ForwardTracker_position(), centered.get_SidewaysTracker_position(), 0);
+  assert(std::fabs(centered_pose.X_position - 2 * M_PI) < .001f);
+  assert(std::fabs(centered_pose.Y_position - 2 * M_PI) < .001f);
+  centered_pose.update_position(centered.get_ForwardTracker_position(), centered.get_SidewaysTracker_position(), 90);
+  assert(std::fabs(centered_pose.X_position - 2 * M_PI) < .001f);
+  assert(std::fabs(centered_pose.Y_position - 2 * M_PI) < .001f); // Centered wheels add no turn displacement.
+  Drive legacy(TANK_TWO_ENCODER, motor_group(), motor_group(), PORT21,
+               3.25f, .75f, 360, 2, 3, 4, 5, 1, 2, 0, 7, 2, 0);
+  assert(legacy.E_ForwardTracker.pin == 0 && legacy.E_SidewaysTracker.pin == 6);
+
+  // Exercise the real controller-to-motor path, including both Arcade overloads.
+  const auto arcade = [] { chassis.control_arcade(0.f, .70f); };
+  vex::controller_axes[2] = 100; arcade(); // Left stick up: both sides forward.
+  assert(chassis.DriveL.command == 12 && chassis.DriveR.command == 12);
+  vex::controller_axes[2] = 10; arcade(); // Small throttle must not use the softer half-gain curve.
+  assert(chassis.DriveL.command > .63f && chassis.DriveL.command < .64f);
+  assert(chassis.DriveL.command == chassis.DriveR.command);
+  vex::controller_axes[2] = -10; arcade();
+  assert(chassis.DriveL.command < -.63f && chassis.DriveL.command > -.64f);
+  assert(chassis.DriveL.command == chassis.DriveR.command);
+  vex::controller_axes[2] = -100; arcade();
+  assert(chassis.DriveL.command == -12 && chassis.DriveR.command == -12);
+  vex::controller_axes[2] = 0;
+  vex::controller_axes[0] = 100; arcade(); // Right stick right: turn clockwise.
+  assert(chassis.DriveL.command == 12 && chassis.DriveR.command == -12);
+  vex::controller_axes[0] = -100; chassis.control_arcade();
+  assert(chassis.DriveL.command == -12 && chassis.DriveR.command == 12);
+  vex::controller_axes[0] = 0;
+  vex::controller_axes[3] = 100; vex::controller_axes[1] = -100; arcade();
+  assert(chassis.DriveL.command == 0 && chassis.DriveR.command == 0); // Other axes ignored.
+  vex::controller_axes[3] = 0; vex::controller_axes[1] = 0;
+  vex::controller_axes[2] = 5; vex::controller_axes[0] = -5; arcade();
+  assert(chassis.DriveL.command == 0 && chassis.DriveR.command == 0); // Deadband.
+  vex::controller_axes[2] = 100; vex::controller_axes[0] = 100; arcade();
+  assert(chassis.DriveL.command == 12 && chassis.DriveR.command == 0); // Diagonal stays bounded.
+  vex::controller_axes[2] = 0; vex::controller_axes[0] = 0; arcade();
+  assert(chassis.DriveL.command == 0 && chassis.DriveR.command == 0); // Release stops.
+
   drive_with_slip(TANK_ONE_FORWARD_ROTATION, 1, false);
   drive_with_slip(TANK_TWO_ROTATION, -1, true);
   drive_with_slip(HOLONOMIC_TWO_ROTATION, 1, true);
@@ -192,11 +248,11 @@ int main() {
   };
   chassis.drive_distance(10, 0);
   assert(ticks == 11); // Time out while still reporting zero forward travel.
-  std::puts("PASS: real drive_distance tracker selection, slip, reverse, fallback, reconnect, turn offset");
+  std::puts("PASS: two centered 2-inch trackers, sensor direction and encoder pins; split-stick Arcade; drive_distance slip/fallback/reconnect/turn offset");
 }
 ''')
     subprocess.run([
-        os.environ.get("CXX", "clang++"), "-std=c++11", "-Wall", "-Wextra",
+        os.environ.get("CXX", "clang++"), "-std=gnu++11", "-Wall", "-Wextra",
         "-I" + str(tmp), "-I" + str(ROOT / "include"), str(tmp / "check.cpp"),
         *[str(ROOT / "src/JAR-Template" / name)
           for name in ("drive.cpp", "PID.cpp", "util.cpp", "odom.cpp")],

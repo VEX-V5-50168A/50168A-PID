@@ -69,7 +69,8 @@ void autonomous() {
 void usercontrol() {
   // 0 = linear, 1 = cubic. Larger values make small inputs gentler; full stick
   // still requests full output. Tune turning separately for precise alignment.
-  constexpr float throttle_curve = 0.50f;
+  // Linear throttle gives small inputs more voltage to start both sides.
+  constexpr float throttle_curve = 0.00f;
   constexpr float turn_curve = 0.70f;
   // Track the previous button state: toggle once on a press, without repeating while held.
   bool last_l2 = Controller.ButtonL2.pressing();
@@ -129,9 +130,9 @@ void usercontrol() {
     dr4b_driver(Controller.ButtonR1.pressing(), Controller.ButtonL1.pressing());
 
     // A intakes; B reverses. Intake directions and speeds match the old R1/L1 controls.
-    if (Controller.ButtonA.pressing()) {
-      float_intake.spin(reverse, 50, pct);
-    } else if (Controller.ButtonB.pressing()) {
+    if (Controller.ButtonL2.pressing()) {
+      float_intake.spin(reverse, 80, pct);
+    } else if (Controller.ButtonR2.pressing()) {
       float_intake.spin(forward, 70, pct);
     } else {
       float_intake.stop(brake);
@@ -157,7 +158,7 @@ void usercontrol() {
     }
 
     // Keep the old Up-button 0.54-second quick turn without blocking the control loop.
-    // This is a timed turn, not a precise angle. Moving either drive stick takes over immediately.
+    // This is a timed turn, not a precise angle. Moving either drive axis takes over immediately.
     if (up && !last_up) turn_until_ms = now + 540;
     last_up = up;
     if (abs(Controller.Axis3.value()) > 5 || abs(Controller.Axis1.value()) > 5) {
