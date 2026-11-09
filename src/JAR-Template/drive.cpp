@@ -51,14 +51,14 @@ int SidewaysTracker_port, float SidewaysTracker_diameter, float SidewaysTracker_
   DriveRB(abs(DriveRB_port), is_reversed(DriveRB_port)),
   R_ForwardTracker(ForwardTracker_port),
   R_SidewaysTracker(SidewaysTracker_port),
-  // Smart-port numbers must not select 3-wire pins for inactive encoder objects.
-  // shortcut: inactive encoders use free C/D and E/F; revisit before wiring devices to those pins.
-  E_ForwardTracker(ThreeWire.Port[(drive_setup == TANK_ONE_FORWARD_ENCODER ||
+  // Construct only the configured three-wire encoders. Even an unused encoder
+  // configures its port pair and can overwrite a pneumatic digital output.
+  E_ForwardTracker((drive_setup == TANK_ONE_FORWARD_ENCODER ||
       drive_setup == TANK_TWO_ENCODER || drive_setup == HOLONOMIC_TWO_ENCODER)
-      ? to_port(ForwardTracker_port) : 2]),
-  E_SidewaysTracker(ThreeWire.Port[(drive_setup == TANK_ONE_SIDEWAYS_ENCODER ||
+      ? new encoder(ThreeWire.Port[to_port(ForwardTracker_port)]) : nullptr),
+  E_SidewaysTracker((drive_setup == TANK_ONE_SIDEWAYS_ENCODER ||
       drive_setup == TANK_TWO_ENCODER || drive_setup == HOLONOMIC_TWO_ENCODER)
-      ? to_port(SidewaysTracker_port) : 4])
+      ? new encoder(ThreeWire.Port[to_port(SidewaysTracker_port)]) : nullptr)
 {
     if (drive_setup == TANK_ONE_FORWARD_ENCODER || drive_setup == TANK_ONE_FORWARD_ROTATION || drive_setup == ZERO_TRACKER_ODOM){
       odom.set_physical_distances(ForwardTracker_center_distance, 0);
@@ -398,7 +398,7 @@ float Drive::get_ForwardTracker_position(){
     return(get_right_position_in());
   }
   if (drive_setup==TANK_ONE_FORWARD_ENCODER || drive_setup == TANK_TWO_ENCODER || drive_setup == HOLONOMIC_TWO_ENCODER){
-    return(E_ForwardTracker.position(deg)*ForwardTracker_in_to_deg_ratio);
+    return E_ForwardTracker ? E_ForwardTracker->position(deg)*ForwardTracker_in_to_deg_ratio : 0;
   }else{
     return(R_ForwardTracker.position(deg)*ForwardTracker_in_to_deg_ratio);
   }
@@ -414,7 +414,7 @@ float Drive::get_SidewaysTracker_position(){
   if (drive_setup==TANK_ONE_FORWARD_ENCODER || drive_setup == TANK_ONE_FORWARD_ROTATION || drive_setup == ZERO_TRACKER_ODOM){
     return(0);
   }else if (drive_setup == TANK_TWO_ENCODER || drive_setup == HOLONOMIC_TWO_ENCODER || drive_setup == TANK_ONE_SIDEWAYS_ENCODER){
-    return(E_SidewaysTracker.position(deg)*SidewaysTracker_in_to_deg_ratio);
+    return E_SidewaysTracker ? E_SidewaysTracker->position(deg)*SidewaysTracker_in_to_deg_ratio : 0;
   }else{
     return(R_SidewaysTracker.position(deg)*SidewaysTracker_in_to_deg_ratio);
   }

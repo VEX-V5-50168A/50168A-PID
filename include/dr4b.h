@@ -15,7 +15,7 @@ extern const double dr4b_gear_ratio;     // Motor degrees per bar degree (60T / 
 
 // Double-click timing: a tap of at most this long, then the next press within this long after release.
 // 400 ms leaves room for the shoulder buttons and radio delay; 300 ms missed real double-clicks.
-const double dr4b_double_click_ms = 400;
+const double dr4b_double_click_ms =240;
 
 // Finding the bottom: while lowering, the lift may go past 0 (by at most dr4b_seek_deg) until it sits
 // on its bottom stop. Motors slower than dr4b_stall_pct for dr4b_stall_ms mean it is on the stop,

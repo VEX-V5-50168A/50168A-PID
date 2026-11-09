@@ -26,6 +26,10 @@ void pre_auton() {
     wait(10, msec);
   }
   imu_ready = chassis.Gyro.installed() && !chassis.Gyro.isCalibrating();
+  if (imu_ready) {
+    Controller.rumble(". ."); // Two short pulses after successful startup calibration.
+    wait(60, msec); // Space this message from the first driver controller-screen update.
+  }
 }
 
 void autonomous() {
@@ -73,11 +77,9 @@ void usercontrol() {
   constexpr float throttle_curve = 0.00f;
   constexpr float turn_curve = 0.70f;
   // Track the previous button state: toggle once on a press, without repeating while held.
-  bool last_l2 = Controller.ButtonL2.pressing();
-  bool last_r2 = Controller.ButtonR2.pressing();
-  bool last_up = Controller.ButtonUp.pressing();
+  bool last_grab = Controller.ButtonX.pressing();
+  bool last_flip = Controller.ButtonY.pressing();
   timer driver_timer;
-  double turn_until_ms = 0;
   double next_screen_ms = 0;
   double last_controller_ms = -1000;
   Dr4bTopAlert top_alert;
@@ -102,10 +104,8 @@ void usercontrol() {
         paused_here = true;
       }
       calibration_driver_paused = true;
-      last_l2 = Controller.ButtonL2.pressing();
-      last_r2 = Controller.ButtonR2.pressing();
-      last_up = Controller.ButtonUp.pressing();
-      turn_until_ms = 0;
+      last_grab = Controller.ButtonX.pressing();
+      last_flip = Controller.ButtonY.pressing();
       resume_braking = true;
       wait(20, msec);
       continue;
@@ -116,22 +116,32 @@ void usercontrol() {
       chassis.drive_stop(brake);
       resume_braking = false;
     }
-    const bool l2 = Controller.ButtonL2.pressing();
-    const bool r2 = Controller.ButtonR2.pressing();
-    const bool up = Controller.ButtonUp.pressing();
-    if (l2 && !last_l2) Grab.set(!Grab.value());
-    if (r2 && !last_r2) Rotate.set(!Rotate.value());
-    last_l2 = l2;
-    last_r2 = r2; 
+    // Keep pneumatics separate from the L2/R2 intake controls.
+    const bool grab_pressed = Controller.ButtonX.pressing();
+    const bool flip_pressed = Controller.ButtonY.pressing();
+    const bool extend_pressed = Controller.ButtonRight.pressing();
+    const bool retract_pressed = Controller.ButtonLeft.pressing();
+    if (grab_pressed && !last_grab) {
+      Grab.set(!Grab.value());
+    }
+    if (flip_pressed && !last_flip) {
+      Flippy.set(!Flippy.value());
+    }
+    last_grab = grab_pressed;
+    last_flip = flip_pressed;
+    // B moves the claw forward/back: Right=true, Left=false. Both or neither keeps the last state.
+    if (extend_pressed != retract_pressed) {
+      Rotate.set(extend_pressed);
+    }
 
     // Hold R1 to raise the DR4B and L1 to lower it. Release to brake at that height.
     // It stops at 0 (the power-on bottom) and at dr4b_settings.top_deg once that is set.
     // Double-click R1 to go all the way up, or L1 all the way down; any new press cancels.
     dr4b_driver(Controller.ButtonR1.pressing(), Controller.ButtonL1.pressing());
 
-    // A intakes; B reverses. Intake directions and speeds match the old R1/L1 controls.
+    // L2 intakes; R2 reverses. Both directions request 100% velocity.
     if (Controller.ButtonL2.pressing()) {
-      float_intake.spin(reverse, 80, pct);
+      float_intake.spin(reverse, 100, pct);
     } else if (Controller.ButtonR2.pressing()) {
       float_intake.spin(forward, 100, pct);
     } else {
@@ -157,18 +167,7 @@ void usercontrol() {
       }
     }
 
-    // Keep the old Up-button 0.54-second quick turn without blocking the control loop.
-    // This is a timed turn, not a precise angle. Moving either drive axis takes over immediately.
-    if (up && !last_up) turn_until_ms = now + 540;
-    last_up = up;
-    if (abs(Controller.Axis3.value()) > 5 || abs(Controller.Axis1.value()) > 5) {
-      turn_until_ms = 0;
-    }
-    if (now < turn_until_ms) {
-      chassis.drive_with_voltage(-12, 12);
-    } else {
-      chassis.control_arcade(throttle_curve, turn_curve); // Keep the deadband of 5, with a continuous response at its edge.
-    }
+    chassis.control_arcade(throttle_curve, turn_curve); // Keep the deadband of 5, with a continuous response at its edge.
     wait(20, msec);
   }
 }

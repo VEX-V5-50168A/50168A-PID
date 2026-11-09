@@ -355,7 +355,16 @@ int main() {
   tap(brain_ui::menu);
   assert(selection == 1);
 
-  // Old route-selection shortcuts remain optional and edge-triggered.
+  // Grab's X button must not change routes or enter calibration while driving.
+  for (int i = 0; i < 12; ++i) press(Controller.ButtonX);
+  press(Controller.ButtonY);
+  assert(selection == 1 && !calibration_active.load());
+  Controller.ButtonX.value = true; tick();
+  motors_on = false; tick();
+  assert(selection == 1); // Holding X through disable must not navigate either.
+  Controller.ButtonX.value = false; tick();
+
+  // Disabled route-selection shortcuts remain optional and edge-triggered.
   press(Controller.ButtonX);
   assert(selection == 2);
   press(Controller.ButtonY);
@@ -371,6 +380,7 @@ int main() {
   assert(selection == 0);
 
   // Standalone driver commands must finish before Start becomes available.
+  motors_on = true;
   calibration_driver_running = true;
   calibration_driver_paused = false;
   const int stops_before_pause = chassis.stops, holds_before_pause = lift_holds;

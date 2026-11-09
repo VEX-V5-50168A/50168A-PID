@@ -1,5 +1,6 @@
 #pragma once
 #include "vex.h"
+#include <memory>
 
 enum drive_setup {ZERO_TRACKER_NO_ODOM, ZERO_TRACKER_ODOM, TANK_ONE_FORWARD_ENCODER, TANK_ONE_FORWARD_ROTATION, 
 TANK_ONE_SIDEWAYS_ENCODER, TANK_ONE_SIDEWAYS_ROTATION, TANK_TWO_ENCODER, TANK_TWO_ROTATION, 
@@ -37,8 +38,9 @@ public:
   motor DriveRB;
   rotation R_ForwardTracker;
   rotation R_SidewaysTracker;
-  encoder E_ForwardTracker;
-  encoder E_SidewaysTracker;
+  // Unused encoders must not configure any three-wire ports used by pneumatics.
+  std::unique_ptr<encoder> E_ForwardTracker;
+  std::unique_ptr<encoder> E_SidewaysTracker;
 
   float turn_max_voltage;
   float turn_kp;

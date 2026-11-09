@@ -38,9 +38,11 @@ const Dr4bSettings dr4b_settings = {
          // Raise it if the lift still overshoots; lower it if the ends feel sluggish.
 };
 
-// Keep the old names and directions for comparison. Check the hardware when changing mechanisms.
+// Pneumatics: A grabs (X toggle); B moves forward/back (Right=true, Left=false); C flips (Y toggle).
+// Check the valve/tubing direction on the robot to confirm true extends the B mechanism.
 digital_out Grab(Brain.ThreeWirePort.A);
 digital_out Rotate(Brain.ThreeWirePort.B);
+digital_out Flippy(Brain.ThreeWirePort.C);
 
 // Replace these with repeated, physically measured calibration results.
 const CalibrationConfig calibration_config = {

@@ -48,10 +48,16 @@ struct rotation {
   bool installed() { return connected; }
   float position(rotationUnits) { ++reads; return reading; }
 };
+extern int encoder_constructions;
+extern unsigned encoder_pin_mask;
 struct encoder {
   int pin;
-  encoder(int pin = 0) : pin(pin) {}
-  float position(rotationUnits) { return 0; }
+  float reading = 0;
+  encoder(int pin = 0) : pin(pin) {
+    ++encoder_constructions;
+    encoder_pin_mask |= 3u << pin; // An encoder configures both pins of its ADI pair.
+  }
+  float position(rotationUnits) { return reading; }
 };
 struct triport {
   int Port[8] = {0, 1, 2, 3, 4, 5, 6, 7};
@@ -84,6 +90,8 @@ extern Drive chassis;
 #include <cstdio>
 std::function<void()> vex::on_sleep;
 float vex::controller_axes[4] = {};
+int vex::encoder_constructions = 0;
+unsigned vex::encoder_pin_mask = 0;
 // Unit conversion of 1 inch per sensor degree simplifies the simulations.
 Drive chassis(ZERO_TRACKER_NO_ODOM, motor_group(), motor_group(), 3,
               360.f / M_PI, 1, 360, 2, 8, 17, 20,
@@ -126,12 +134,24 @@ void drive_with_slip(enum drive_setup mode, int direction, bool explicit_heading
   assert(chassis.R_ForwardTracker.reads > 0);
 }
 int main() {
+  // Unused encoder objects must not reconfigure any pneumatic ports, including
+  // C/D: the robot uses smart Rotation Sensors and has a digital output on C.
+  assert(vex::encoder_constructions == 0 && vex::encoder_pin_mask == 0);
+  for (auto mode : {ZERO_TRACKER_NO_ODOM, ZERO_TRACKER_ODOM,
+                    TANK_ONE_FORWARD_ROTATION, TANK_ONE_SIDEWAYS_ROTATION,
+                    TANK_TWO_ROTATION, HOLONOMIC_TWO_ROTATION}) {
+    Drive unused(mode, motor_group(), motor_group(), PORT21,
+                 3.25f, .75f, 360, 2, 3, 4, 5, PORT19, 2, 0, PORT20, 2, 0);
+    assert(!unused.E_ForwardTracker && !unused.E_SidewaysTracker);
+    assert(vex::encoder_constructions == 0 && vex::encoder_pin_mask == 0);
+  }
+
   // Real tracker conversion: one forward turn and one reversed sideways turn
   // each measure a 2-inch wheel circumference, on independent sensor ports.
   Drive centered(TANK_TWO_ROTATION, motor_group(), motor_group(), PORT21,
                  3.25f, .75f, 360, 2, 3, 4, 5, PORT19, 2, 0, PORT20, -2, 0);
   assert(centered.R_ForwardTracker.port == PORT19 && centered.R_SidewaysTracker.port == PORT20);
-  assert(centered.E_ForwardTracker.pin == 2 && centered.E_SidewaysTracker.pin == 4);
+  assert(!centered.E_ForwardTracker && !centered.E_SidewaysTracker);
   Odom centered_pose;
   centered_pose.set_physical_distances(0, 0);
   centered_pose.set_position(0, 0, 0, 0, 0);
@@ -146,9 +166,31 @@ int main() {
   centered_pose.update_position(centered.get_ForwardTracker_position(), centered.get_SidewaysTracker_position(), 90);
   assert(std::fabs(centered_pose.X_position - 2 * M_PI) < .001f);
   assert(std::fabs(centered_pose.Y_position - 2 * M_PI) < .001f); // Centered wheels add no turn displacement.
-  Drive legacy(TANK_TWO_ENCODER, motor_group(), motor_group(), PORT21,
-               3.25f, .75f, 360, 2, 3, 4, 5, 1, 2, 0, 7, 2, 0);
-  assert(legacy.E_ForwardTracker.pin == 0 && legacy.E_SidewaysTracker.pin == 6);
+  // Legacy encoder modes configure only their selected A/B and/or G/H pairs,
+  // and still return measurements through the configured encoder objects.
+  for (auto mode : {TANK_ONE_FORWARD_ENCODER, TANK_ONE_SIDEWAYS_ENCODER,
+                    TANK_TWO_ENCODER, HOLONOMIC_TWO_ENCODER}) {
+    vex::encoder_constructions = 0;
+    vex::encoder_pin_mask = 0;
+    const bool forward = mode != TANK_ONE_SIDEWAYS_ENCODER;
+    const bool sideways = mode != TANK_ONE_FORWARD_ENCODER;
+    Drive legacy(mode, motor_group(), motor_group(), PORT21,
+                 3.25f, .75f, 360, 2, 3, 4, 5, 1, 2, 0, 7, 2, 0);
+    assert(bool(legacy.E_ForwardTracker) == forward);
+    assert(bool(legacy.E_SidewaysTracker) == sideways);
+    assert(vex::encoder_constructions == int(forward) + int(sideways));
+    assert(vex::encoder_pin_mask == ((forward ? 0x03u : 0u) | (sideways ? 0xc0u : 0u)));
+    if (forward) {
+      assert(legacy.E_ForwardTracker->pin == 0);
+      legacy.E_ForwardTracker->reading = 360;
+      assert(std::fabs(legacy.get_ForwardTracker_position() - 2 * M_PI) < .001f);
+    }
+    if (sideways) {
+      assert(legacy.E_SidewaysTracker->pin == 6);
+      legacy.E_SidewaysTracker->reading = -360;
+      assert(std::fabs(legacy.get_SidewaysTracker_position() + 2 * M_PI) < .001f);
+    }
+  }
 
   // Exercise the real controller-to-motor path, including both Arcade overloads.
   const auto arcade = [] { chassis.control_arcade(0.f, .70f); };
@@ -248,7 +290,7 @@ int main() {
   };
   chassis.drive_distance(10, 0);
   assert(ticks == 11); // Time out while still reporting zero forward travel.
-  std::puts("PASS: two centered 2-inch trackers, sensor direction and encoder pins; split-stick Arcade; drive_distance slip/fallback/reconnect/turn offset");
+  std::puts("PASS: two centered 2-inch trackers, sensor direction and conditional ADI encoder configuration; split-stick Arcade; drive_distance slip/fallback/reconnect/turn offset");
 }
 ''')
     subprocess.run([

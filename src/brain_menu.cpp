@@ -87,8 +87,8 @@ int brain_menu_tick(int selection, bool allowed, bool imu_ready, bool motors_ena
   }
 
   if (selection < calibration_selection_start) state.last_auton = selection;
-  // Keep the existing optional controller shortcuts for menu selection.
-  if (next_edge != previous_edge) {
+  // X/Y control pneumatics while driving. Consume edges above, but only navigate while disabled.
+  if (!motors_enabled && next_edge != previous_edge) {
     const int count = calibration_selection_start + 3;
     selection = (selection + (next_edge ? 1 : count - 1)) % count;
     touch = {}; // A navigation press cannot also operate the newly opened page.

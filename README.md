@@ -29,12 +29,12 @@ overwrites the lift command every loop, so the lift does not move (and the drive
 | --- | --- | --- |
 | Left front / middle / rear | 14 / 13 / 12 | Front/rear blue 600 RPM. Middle 200 RPM (`ratio18_1`). All three reversed based on the observed wheel directions |
 | Right front / middle / rear | 16 / 15 / 11 | Front/rear blue 600 RPM. Middle 200 RPM (`ratio18_1`). All three non-reversed |
-| IMU | 21 | Keep still during startup calibration |
+| IMU | 21 | Keep still during startup calibration; the controller rumbles twice when ready |
 | Forward tracking wheel | 19 | 2 inches; reported clockwise for forward travel. Verify the converted forward reading increases |
 | Sideways tracking wheel | 20 | 2 inches; initial signed diameter is -2 to match the reported counterclockwise rotation when moving right. Verify the converted sideways reading increases |
 | rotation_bar / rotation_bar2 (DR4B lift) | 10 / 1 | Green 200 RPM cartridges, mounted mirrored, so rotation_bar2 is reversed. Replaces the old conveyor |
 | float_intake | 18 | Old intake, green 200 RPM cartridge |
-| Grab / Rotate pneumatics | Three-wire A / B | Clamp and Rotate mechanisms |
+| Grab / Rotate / Flippy pneumatics | Three-wire A / B / C | Clamp, forward/back, and claw flip |
 
 The **3.25-inch** drive wheel diameter, **0.75** external gear ratio, and all PID settings come from the old robot.
 Update the configuration and retune whenever the new robot's ports, wheels, gearing, weight, or mechanisms change.
@@ -79,7 +79,7 @@ chassis.drive_stop(hold);
 The `Override (empty)` selection calls this routine. Rename that entry in `src/brain_menu.cpp` after adding a route.
 While disabled or running standalone (without field control or a competition switch), tap **Prev / Next**
 on the Brain to select an auton, or **Calibrate** to open calibration directly.
-Controller X/Y remain optional next/previous menu shortcuts; calibration itself needs no controller.
+Controller X/Y are optional next/previous menu shortcuts while disabled; calibration itself needs no controller.
 The six legacy High Stakes routines marked `HS` remain migration references and have not been redesigned for Override.
 
 ## Driver controls
@@ -101,13 +101,16 @@ The six legacy High Stakes routines marked `HS` remain migration references and 
   Full stick keeps full output. Forward/reverse and left/right are symmetric.
   Combined throttle/turn is scaled together to keep both sides within +/-12 V
   without clipping away their steering ratio. This changes joystick sensitivity;
-  it does not add a time-based acceleration ramp. Auton PID and the Up quick turn
-  keep their existing output behavior.
-- L2 toggles Grab, and R2 toggles Doinker. Holding a button toggles only once.
+  it does not add a time-based acceleration ramp. Auton PID keeps its existing output behavior.
+- X toggles the clamp on three-wire A. Holding X toggles only once.
+- Y toggles the claw flip on three-wire C. Holding Y toggles only once.
+- Right moves the claw forward and Left moves it back on three-wire B. Releasing both or pressing both
+  keeps the last state. Right writes true and Left writes false; confirm the valve/tubing direction
+  on the robot. Up/Down no longer operate pneumatics; the old Up quick turn remains removed.
 - Hold R1 to raise the DR4B and L1 to lower it. Releasing (or pressing both) brakes at the current height.
 - Double-click R1 to send the DR4B all the way up, or L1 all the way down. It keeps going after you let go;
   pressing R1 or L1 again cancels it and gives you manual control.
-- Hold A to intake and B to reverse the intake; releasing both stops it.
+- Hold L2 to intake and R2 to reverse the intake, both at 100% velocity; releasing both stops it.
 - The controller screen shows the DR4B angle (`Lift ... deg`), and the controller buzzes once when the lift
   reaches its top limit.
 
@@ -229,8 +232,9 @@ Coordinate-based motions continue to use the background tracked position; this f
 These readings provide live distance feedback, not automatic wheel-diameter calibration: measured ground distance
 is still needed to establish the scale. An installed sensor cannot detect that its wheel has lifted off the floor.
 
-Inactive three-wire encoder objects occupy the unused C/D and E/F pairs, preserving pneumatic outputs A/B.
-Revisit their allocation before wiring another three-wire device to C, D, E, or F.
+Three-wire encoders are created only in the corresponding encoder tracking modes.
+The current `TANK_TWO_ROTATION` configuration creates none, leaving three-wire ports available for
+pneumatics on A/B/C. In encoder modes, reserve each configured encoder's two-port pair exclusively for it.
 
 ## Migration changes
 
