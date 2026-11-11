@@ -60,7 +60,12 @@ int SidewaysTracker_port, float SidewaysTracker_diameter, float SidewaysTracker_
       drive_setup == TANK_TWO_ENCODER || drive_setup == HOLONOMIC_TWO_ENCODER)
       ? new encoder(ThreeWire.Port[to_port(SidewaysTracker_port)]) : nullptr)
 {
-    if (drive_setup == TANK_ONE_FORWARD_ENCODER || drive_setup == TANK_ONE_FORWARD_ROTATION || drive_setup == ZERO_TRACKER_ODOM){
+    if (drive_setup == ZERO_TRACKER_ODOM){
+      // Local change: the forward reading is the mean of the left and right drive encoders,
+      // which already lies on the robot's centerline, so no track-width offset is needed.
+      odom.set_physical_distances(0, 0);
+    }
+    if (drive_setup == TANK_ONE_FORWARD_ENCODER || drive_setup == TANK_ONE_FORWARD_ROTATION){
       odom.set_physical_distances(ForwardTracker_center_distance, 0);
     } 
     if (drive_setup == TANK_ONE_SIDEWAYS_ENCODER || drive_setup == TANK_ONE_SIDEWAYS_ROTATION || 
@@ -394,7 +399,12 @@ void Drive::right_swing_to_angle(float angle, float swing_max_voltage, float swi
  */
 
 float Drive::get_ForwardTracker_position(){
-  if (drive_setup==ZERO_TRACKER_ODOM || drive_setup == TANK_ONE_SIDEWAYS_ENCODER || drive_setup == TANK_ONE_SIDEWAYS_ROTATION){
+  if (drive_setup==ZERO_TRACKER_ODOM){
+    // Local change: left + right drive encoders. Turning in place moves the two sides by equal and
+    // opposite amounts, so the mean is the travel of the robot's center; the IMU supplies heading.
+    return((get_left_position_in() + get_right_position_in()) / 2.0);
+  }
+  if (drive_setup == TANK_ONE_SIDEWAYS_ENCODER || drive_setup == TANK_ONE_SIDEWAYS_ROTATION){
     return(get_right_position_in());
   }
   if (drive_setup==TANK_ONE_FORWARD_ENCODER || drive_setup == TANK_TWO_ENCODER || drive_setup == HOLONOMIC_TWO_ENCODER){

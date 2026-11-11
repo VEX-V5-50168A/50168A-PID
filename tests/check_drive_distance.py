@@ -277,6 +277,18 @@ int main() {
   assert(ticks == 27);
   assert(chassis.R_ForwardTracker.reads > reads_at_disconnect);
 
+  // No tracking wheels: forward travel is the mean of both drive sides, so an in-place turn
+  // (equal and opposite sides) is zero translation and a straight move counts once.
+  reset(ZERO_TRACKER_ODOM);
+  const float zero_start = chassis.get_ForwardTracker_position();
+  chassis.DriveL.reading += 7;
+  chassis.DriveR.reading -= 7;
+  assert(std::fabs(chassis.get_ForwardTracker_position() - zero_start) < .001f);
+  move_encoders(5);
+  assert(std::fabs(chassis.get_ForwardTracker_position() - zero_start - 5) < .001f);
+  assert(chassis.get_SidewaysTracker_position() == 0);
+  assert(chassis.R_ForwardTracker.reads == 0);
+
   // In-place clockwise turning with a right-offset tracker is zero translation.
   // Keep requested travel at 10 inches; a false translation would alter output.
   reset(TANK_ONE_FORWARD_ROTATION);

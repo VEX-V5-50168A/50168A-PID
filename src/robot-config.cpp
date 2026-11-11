@@ -48,14 +48,16 @@ digital_out Flippy(Brain.ThreeWirePort.C);
 const CalibrationConfig calibration_config = {
     3.25, // Drive wheel effective diameter in inches.
     360,  // Raw IMU degrees reported for one physical full turn.
-    2.0   // Forward tracking wheel diameter (inches); verify effective diameter by measured travel.
+    2.0   // Forward tracking wheel diameter (inches). Unused while there are no tracking wheels.
 };
 
 // Define chassis after the motors so they are initialized before the chassis is constructed.
-// Two 2-inch tracking wheels plus the IMU provide field X/Y tracking during autonomous.
-// Zero offsets assume both measurement axes pass through the chassis rotation center.
+// No tracking wheels: field X/Y comes from the drive motor encoders plus the IMU (ZERO_TRACKER_ODOM).
+// Each side is read from the first motor in its group (LF and RF, both 11 W blue motors), so the
+// 5.5 W middle motors, which turn a different number of degrees per wheel turn, never enter the math.
+// Forward travel = (left + right) / 2; heading = IMU. Wheel slip and sideways pushes are not seen.
 Drive chassis(
-    TANK_TWO_ROTATION,
+    ZERO_TRACKER_ODOM,
     motor_group(LF, LM, LB),
     motor_group(RF, RM, RB),
     PORT21, // IMU, not a Rotation Sensor. Keep the robot still during startup calibration.
@@ -66,12 +68,14 @@ Drive chassis(
     // Inactive holonomic motor objects: keep these on unused ports, away from the sensors.
     PORT3, PORT4, PORT5, PORT6,
 
-    PORT19, // Forward tracker: reported clockwise when moving forward.
-    calibration_config.forward_tracker_diameter, // Forward travel must increase the converted reading.
-    0,     // Lateral offset (inches); verify the wheel's measurement axis passes through the rotation center.
-    PORT20, // Sideways tracker: reported counterclockwise when moving right.
-    -2.0,   // Initial sign from the reported direction; verify rightward travel increases the converted reading.
-    0       // Longitudinal offset (inches); verify by rotating in place without an X/Y position change.
+    // Tracking wheel slots, unused in ZERO_TRACKER_ODOM. To add real tracking wheels later, plug
+    // Rotation Sensors into these ports and change the mode above to TANK_TWO_ROTATION.
+    PORT19, // Forward tracker port (unused).
+    calibration_config.forward_tracker_diameter,
+    0,     // Forward tracker lateral offset in inches (unused).
+    PORT20, // Sideways tracker port (unused).
+    -2.0,   // Sideways tracker diameter in inches; the sign sets its direction (unused).
+    0       // Sideways tracker longitudinal offset in inches (unused).
 );
 
 void vexcodeInit() {

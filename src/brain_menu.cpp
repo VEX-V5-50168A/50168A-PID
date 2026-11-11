@@ -3,6 +3,7 @@
 #include "brain_ui.h"
 #include "calibration.h"
 #include "lift_page.h"
+#include "recorder.h"
 
 namespace {
 const char* const auton_names[] = {
@@ -35,7 +36,8 @@ void draw_menu(int selection, bool imu_ready) {
       static_cast<long>(chassis.DriveL.count()), static_cast<long>(chassis.DriveR.count()),
       LF.installed(), LM.installed(), LB.installed(), RF.installed(), RM.installed(), RB.installed());
   Brain.Screen.setFont(vex::fontType::mono20);
-  if (state.motor_log_timer.time(vex::msec) >= 200) {
+  // Stay quiet while a recording is sent over USB, so these lines cannot break up its lines.
+  if (!recorder_sending() && state.motor_log_timer.time(vex::msec) >= 200) {
     state.motor_log_timer.reset();
     // Each motor reports signed RPM, milliamps, and degrees C; no drive commands are changed.
     printf("DRV F=%ld T=%ld N=%ld/%ld L14=%ld,%ld,%ld L13=%ld,%ld,%ld L12=%ld,%ld,%ld R16=%ld,%ld,%ld R15=%ld,%ld,%ld R11=%ld,%ld,%ld\n",

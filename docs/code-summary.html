@@ -275,7 +275,7 @@ svg .lb2 { fill: var(--ink-2); font: 400 9px var(--body); }
       <div class="step mode">
         <div class="when">Control mode 2</div>
         <h3>Driver control</h3>
-        <p>A loop repeats every 20 ms: read the controller, then drive, lift, intake and pistons, then update the controller screen.</p>
+        <p>A loop targets every 10 ms: read the controller, then drive, lift, intake and pistons, record a sample, then update the controller screen. Press A for a rumble and 3-second countdown before a 15-second recording.</p>
       </div>
     </div>
   </section>
@@ -463,7 +463,7 @@ svg .lb2 { fill: var(--ink-2); font: 400 9px var(--body); }
     <div class="ch">
       <div>
         <div class="when">Problem</div>
-        <p>The code checks the lift every 20 ms. At full speed it ran 10–20 motor degrees past a limit before it could stop, and gear slack made the angle reading slip below 0 after trips down. Over a match, the limits drifted.</p>
+        <p>The former driver loop checked the lift every 20 ms (now 10 ms). At full speed it ran 10–20 motor degrees past a limit before it could stop, and gear slack made the angle reading slip below 0 after trips down. Over a match, the limits drifted.</p>
       </div>
       <div>
         <div class="when">Fix</div>

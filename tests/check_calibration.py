@@ -135,6 +135,8 @@ vex::controller Controller;
 vex::motor float_intake, LF, LM, LB, RF, RM, RB;
 int lift_holds = 0;
 void dr4b_hold() { ++lift_holds; }
+bool usb_send_running = false;
+bool recorder_sending() { return usb_send_running; }
 const Dr4bSettings dr4b_settings = {100, 60, 95, 25, 15};
 int bench_calls = 0, bench_which = -1;
 bool bench_up = false, bench_down = false;
@@ -210,6 +212,14 @@ int main() {
   assert(motor_logs.size() == 1); // Do not flood the controller's serial connection.
   vex::now = 400; tick();
   assert(motor_logs.size() == 2);
+  // A recording being sent over USB owns the serial output: no debug lines may break up its lines.
+  usb_send_running = true;
+  vex::now = 600; tick();
+  vex::now = 800; tick();
+  assert(motor_logs.size() == 2);
+  usb_send_running = false;
+  vex::now = 1000; tick();
+  assert(motor_logs.size() == 3);
   LM.speed = LM.amps = 0; LM.heat = 25;
   Controller.Axis3.reading = 0; Controller.Axis1.reading = 0;
   LF.speed = RF.speed = 0; LM.connected = true;

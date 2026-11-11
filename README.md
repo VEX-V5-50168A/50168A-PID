@@ -3,9 +3,9 @@
 This project migrates your High Stakes code to JAR-Template **v1.2.0**, with English comments.
 It is a separate copy; the original project in Downloads is unchanged.
 
-**Configured setup: six drive motors, an IMU on PORT21, two centered 2-inch tracking wheels (forward on PORT19, sideways on PORT20), and a two-motor DR4B lift on PORT10 / PORT1.**
-Tracking wheels measure travel, the IMU measures heading, and PID controls the motors. X/Y tracking starts at the autonomous entry.
-This configuration still needs downloading and physical checks of tracker signs and center offsets.
+**Configured setup: six drive motors, an IMU on PORT21, no tracking wheels, and a two-motor DR4B lift on PORT10 / PORT1.**
+The drive motor encoders (LF and RF) measure travel, the IMU measures heading, and PID controls the motors. X/Y tracking starts at the autonomous entry.
+A driver run can be recorded and turned into auton code: see [Recording a driver run](#recording-a-driver-run).
 The default selection is `Override (empty)`. Its autonomous routine is ready for you to write.
 
 ## Where to start
@@ -18,6 +18,9 @@ The default selection is `Override (empty)`. Its autonomous routine is ready for
 | `src/dr4b.cpp` / `include/dr4b.h` | DR4B lift driver control, limits, and auton moves |
 | `src/lift_page.cpp` | Brain touchscreen page for moving the DR4B by hand |
 | `src/brain_menu.cpp` / `src/calibration.cpp` | Brain touchscreen menu and assisted calibration screens |
+| `src/recorder.cpp` / `include/recorder.h` | Records a 15-second driver run to the SD card |
+| `tools/rec_receive.py` | Receives a recorded run over the Brain's USB cable when there is no SD card |
+| `tools/rec_to_auton.py` | Turns a recorded run into auton code (runs on your computer) |
 | `src/JAR-Template/` | Library motion algorithms; usually leave these alone initially |
 
 ## Wiring
@@ -30,8 +33,7 @@ overwrites the lift command every loop, so the lift does not move (and the drive
 | Left front / middle / rear | 14 / 13 / 12 | Front/rear blue 600 RPM. Middle 200 RPM (`ratio18_1`). All three reversed based on the observed wheel directions |
 | Right front / middle / rear | 16 / 15 / 11 | Front/rear blue 600 RPM. Middle 200 RPM (`ratio18_1`). All three non-reversed |
 | IMU | 21 | Keep still during startup calibration; the controller rumbles twice when ready |
-| Forward tracking wheel | 19 | 2 inches; reported clockwise for forward travel. Verify the converted forward reading increases |
-| Sideways tracking wheel | 20 | 2 inches; initial signed diameter is -2 to match the reported counterclockwise rotation when moving right. Verify the converted sideways reading increases |
+| Tracking wheels | none (19 / 20 reserved) | Not installed. Position uses the drive encoders; see below for adding wheels later |
 | rotation_bar / rotation_bar2 (DR4B lift) | 10 / 1 | Green 200 RPM cartridges, mounted mirrored, so rotation_bar2 is reversed. Replaces the old conveyor |
 | float_intake | 18 | Old intake, green 200 RPM cartridge |
 | Grab / Rotate / Flippy pneumatics | Three-wire A / B / C | Clamp, forward/back, and claw flip |
@@ -110,7 +112,9 @@ The six legacy High Stakes routines marked `HS` remain migration references and 
 - Hold R1 to raise the DR4B and L1 to lower it. Releasing (or pressing both) brakes at the current height.
 - Double-click R1 to send the DR4B all the way up, or L1 all the way down. It keeps going after you let go;
   pressing R1 or L1 again cancels it and gives you manual control.
-- Hold L2 to intake and R2 to reverse the intake, both at 100% velocity; releasing both stops it.
+- Hold L2 for forward intake and R2 for reverse. Both default to 100% velocity. Adjust
+  `intake_forward_speed_pct` and `intake_reverse_speed_pct` (0 to 100) at the top of `src/main.cpp`
+  to set each speed. R2 takes priority when both are held. Releasing both stops the intake.
 - The controller screen shows the DR4B angle (`Lift ... deg`), and the controller buzzes once when the lift
   reaches its top limit.
 
@@ -145,7 +149,7 @@ lift is lowered onto its bottom stop (see "Slowing down and re-zeroing" below).
    bands to carry its weight. Raising that stalls for 0.5 s (mechanical top or a jam) stops pushing until R1 is released.
    The controller screen shows the hotter lift motor's temperature; V5 motors cut power from about 55 C.
 
-**Slowing down and re-zeroing.** The program checks the lift every 20 ms, so at full speed it used to run
+**Slowing down and re-zeroing.** The driver loop now checks the lift every 10 ms. With the former 20 ms loop, at full speed it used to run
 10–20 motor degrees past a limit before stopping, and gear backlash and flex made the reading go below 0 after a
 trip down. Now, within `slow_zone_deg` (15 bar degrees) of the top or bottom, the lift moves at `slow_speed` (25%) and stops
 close to the limit. Holding L1 at the bottom keeps lowering slowly, past 0 if needed (at most 25 degrees),
@@ -191,11 +195,107 @@ Targets are kept between 0 and `top_deg`. The lift holds its height after each m
 `dr4b_move_to(0)` goes to the current 0 without re-zeroing; re-zeroing happens in driver control.
 The old conveyor commands were removed from the six legacy High Stakes routes; their waits are unchanged.
 
-## Two tracking wheels and odometry
+## Odometry without tracking wheels
 
-Both tracking wheels are **freely rolling wheels independent of the drive motors**. PORT19 measures forward/backward travel;
-PORT20 measures sideways travel. `TANK_TWO_ROTATION` selects this odometry setup; driver control remains left stick forward/backward,
-right stick turning. Tracking measurements alone do not automatically correct a manual-driving heading drift.
+The robot has no tracking wheels, so `src/robot-config.cpp` selects `ZERO_TRACKER_ODOM`:
+
+- Each drive side is read from the first motor in its group: **LF** (left) and **RF** (right), both 11 W motors.
+  The 5.5 W middle motors turn a different number of degrees per wheel turn and are not used for measuring.
+- Side travel in inches = motor degrees / 360 x 0.75 (gear ratio) x pi x 3.25 (wheel diameter).
+- Forward travel of the robot's center = (left + right) / 2. Turning in place moves the two sides by equal
+  and opposite amounts, so it adds no travel.
+- Heading comes from the IMU. X/Y is built up from forward travel and heading every 5 ms.
+
+What this cannot see: wheel slip (hard acceleration, pushing against something) and the robot being pushed
+sideways. Accelerate smoothly and avoid hits for the best repeatability. Two numbers set the accuracy and are
+worth measuring with **Calibrate** on the Brain: the effective wheel diameter (**Distance**) and the IMU scale.
+`drive_to_point(x, y)`, `turn_to_point(x, y)` and `drive_to_pose(x, y, angle)` can be used with this setup.
+
+## Recording a driver run
+
+Drive a 15-second run by hand, save it, and turn it into a first draft of auton code.
+Recording targets one sample every **10 ms (100 Hz)**, about **1,500 rows** for a full run.
+The loop includes control and display work in that period. If a loop runs late, samples keep their actual
+timestamps; missing times are not filled with duplicate readings. This is a target rate, not a hard real-time guarantee.
+It works only **without** a competition switch or field control, so it can never interrupt a match.
+With a microSD card (FAT32) in the Brain the run is saved there; without one it stays in the Brain's
+memory until you send it over the USB cable.
+
+1. Place the robot at its starting spot and wait for the two startup rumbles (IMU ready).
+2. With the sticks and action buttons released, press **A**. The controller rumbles once and shows
+   `REC starts in 3`, then **2**, then **1**. This spot and direction become (0, 0) and heading 0.
+   The drive, lift, intake and pneumatic controls pause during the countdown. Press **A** again
+   to re-zero and restart the full countdown, or **B** to cancel. Release pneumatic buttons before the start.
+3. A longer rumble signals the start: recording begins automatically after **3 seconds**, even if you have
+   not moved yet. The countdown is outside the 15-second run. Drive the route after this signal.
+   One short rumble means 3 seconds are left. Press **B** to finish early.
+4. At the end the robot brakes while saving. Normal driver control then resumes, so release the sticks and action buttons.
+   - **With an SD card** the controller shows `Saved rec_001 15.0s`. Each run gets the next free number.
+     Copy the file to your computer.
+   - **Without an SD card** it shows `15.0s: USB, then Up`. **Do not stop the program or turn the Brain off**:
+     the run exists only in memory. Plug a USB cable from your computer **into the Brain** (not the controller;
+     through the controller the radio is far too slow for this), close the VS Code / VEXcode terminal for this
+     robot so the port is free. This Mac can receive automatically after a one-time setup:
+
+     ```sh
+     python3 tools/rec_autostart.py install
+     ```
+
+     The receiver starts now and at login, waits for USB, saves successive runs to `recordings/`, and
+     reconnects when the cable is plugged back in. Plug in the Brain, wait about two seconds, then press
+     **Up** on the controller. There is no terminal command to run for each recording.
+     Check `build/rec-receiver.log` for `Saved ...`. Use `python3 tools/rec_autostart.py uninstall`
+     to remove automatic startup.
+
+     For a one-time manual receive, run:
+
+     ```sh
+     python3 tools/rec_receive.py
+     ```
+
+     When it says `Listening`, press **Up** on the controller. The controller shows `USB sending ..%`, then
+     `PC verifying file`. Sending a full run takes about 5 seconds. The Brain sends a SHA-256 digest of the
+     entire CSV, and the computer checks it against the received bytes. The computer writes and flushes a
+     temporary file, verifies its hash by reading it back, publishes `recordings/rec_001.csv`, and returns
+     the run id, row count and hash in a confirmation. The controller then shows **`PC saved: SHA256 OK`**
+     and rumbles twice. A missing confirmation for 5 seconds shows `PC no ACK: Up retry`; press **Up** again.
+     Resending a saved run during the same receiver session returns its confirmation again.
+     The receiver also accepts files from older robot programs, whose controller still shows `check PC`.
+     New confirmations require downloading the updated robot program to the Brain.
+     Every line also carries a checksum. If any were damaged, the script reports missing rows or a hash
+     mismatch, and pressing **Up** again fills the gaps. **B** stops a send; once nothing is recording or sending, **B** clears the recorder message and returns the controller to the normal driving screen (the run stays in memory). If the cable is pulled, plug it
+     back in, then press **Up**. Pressing **A** while the run in memory has neither an SD save nor a verified PC save shows
+     `Not saved! A again`; a second **A** within 3 seconds replaces it with a new recording. A recording cut off
+     partway (competition control connected, calibration, mode change) is discarded and cannot be sent.
+     The project's VEX interactive terminal is disabled so the background receiver can own the USB user
+     port. Enable `vexrobotics.vexcode.General.EnableUserTerminal` again when returning to VEX terminal debugging.
+5. Turn the file into code:
+
+   ```sh
+   python3 tools/rec_to_auton.py recordings/rec_001.csv --install
+   ```
+
+   It generates the route and writes it into `override_auton()` in `src/autons.cpp`, which is entry 1
+   (`Override`). Each later install replaces that function with the selected recording. Build, upload,
+   place the robot on the same starting spot, and run `Override`.
+   Omit `--install` to print the generated code for review.
+
+How the run becomes code: every pneumatic, intake or lift action, and every change between forward and
+backward, ends a drive, so the action happens where you did it. Between those places the path is reduced to
+as few points as stay within 1.5 inches of where you drove (`--tolerance` changes this). Your speed is not
+copied: each motion runs as fast as its PID settings allow, so a slow, careful recording is fine.
+
+The file also holds the raw left/right travel, motor voltage and current, for looking at a run in a spreadsheet.
+The generated code is a draft: expect to adjust points, waits and exit conditions on the field.
+**This has not been run on the physical robot yet**, including the USB send: the receive script was only tested
+against a simulated serial port.
+
+## If you add tracking wheels later
+
+The rest of this section describes the `TANK_TWO_ROTATION` setup, which is **not active**. To use it, install two
+**freely rolling wheels independent of the drive motors** with Rotation Sensors: PORT19 measures forward/backward travel;
+PORT20 measures sideways travel. Then change `ZERO_TRACKER_ODOM` to `TANK_TWO_ROTATION` in `src/robot-config.cpp`.
+Driver control remains left stick forward/backward, right stick turning.
 
 Both physical wheels are 2 inches in diameter. The forward signed diameter starts at `+2`; the sideways signed diameter starts at `-2`
 from the reported shaft directions. The sign reverses the converted distance, not the physical wheel size. Clockwise/counterclockwise
@@ -233,7 +333,7 @@ These readings provide live distance feedback, not automatic wheel-diameter cali
 is still needed to establish the scale. An installed sensor cannot detect that its wheel has lifted off the floor.
 
 Three-wire encoders are created only in the corresponding encoder tracking modes.
-The current `TANK_TWO_ROTATION` configuration creates none, leaving three-wire ports available for
+The current `ZERO_TRACKER_ODOM` configuration creates none, leaving three-wire ports available for
 pneumatics on A/B/C. In encoder modes, reserve each configured encoder's two-port pair exclusively for it.
 
 ## Migration changes
@@ -315,6 +415,7 @@ acceleration slip or PID stopping error.
 python3 tests/check_control.py
 python3 tests/check_calibration.py
 python3 tests/check_drive_distance.py
+python3 tests/check_recorder.py
 ```
 
 This compiles the actual PID and odometry math on your computer, checking straight motion, heading, heading wrap, tracking wheel offset, and PID settling/timeout behavior.
