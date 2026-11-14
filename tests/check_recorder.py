@@ -465,6 +465,24 @@ int main(int, char** argv) {
             assert "disk full" in str(error)
     assert list((tmp / "failed-save").iterdir()) == []
 
+    # The path page: built from the same recording, its data matches the converter, and its script parses.
+    import json, shutil
+    page_path = tmp / "rec_plot.html"
+    subprocess.run([sys.executable, str(ROOT / "tools/rec_plot.py"), str(tmp / "rec_001.csv"), "--out", str(page_path)],
+                   check=True, capture_output=True, text=True)
+    page = page_path.read_text()
+    data = json.loads(re.search(r'<script type="application/json" id="data">(.*?)</script>', page, re.S)[1])
+    points = [(p["x"], p["y"]) for p in data["plan"] if p["kind"] == "point"]
+    assert points == [(float(a), float(b)) for a, b in re.findall(r"drive_to_point\((-?[\d.]+), (-?[\d.]+)\)", code)], points
+    assert [e["label"] for e in data["events"]] == ["Clamp on", "Intake in", "Lift → 80°", "Intake off"], data["events"]
+    assert len(data["samples"]) == len((tmp / "rec_001.csv").read_text().splitlines()) - 1
+    headings = [s[6] for s in data["samples"]]
+    assert max(headings) == 90.0 and min(headings) == 0.0  # The 90-degree right turn, unwrapped.
+    if shutil.which("node"):
+        script = re.search(r'<script>\n(.*?)</script>', page, re.S)[1]
+        (tmp / "rec_plot.js").write_text(script)
+        subprocess.run(["node", "--check", str(tmp / "rec_plot.js")], check=True)
+
     # The generated function must compile against the names it uses.
     (tmp / "generated.cpp").write_text('''
 enum Unit { msec, pct }; enum Brake { hold, brake }; enum Direction { forward, reverse };
@@ -847,4 +865,4 @@ int main(int, char** argv) {
           "live port with debug noise/pulled cable, background receive/hotplug/resend/reused id, "
           "SHA256 vectors/whole-file mismatch/disk failure/readback/ACK/ACK retry and rejection, "
           "run-to-auton conversion (drives, turn, reversal, mid-drive action, lift, lift up/down/up/down, lift taps/overshoot/creep/wobbly pause/jitter, pauses), "
-          "automatic function installation/repeat/CRLF/failed write/concurrent edit, generated code compiles")
+          "automatic function installation/repeat/CRLF/failed write/concurrent edit, generated code compiles, path page data/script")

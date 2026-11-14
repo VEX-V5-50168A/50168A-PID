@@ -23,8 +23,40 @@ with tempfile.TemporaryDirectory(prefix="50168a-control-") as tmp:
 #include <limits>
 #include "JAR-Template/distance_feedback.h"
 #include "dr4b.h"
+#include "driver_throttle.h"
 
 int main() {
+  // Driver throttle: enough low-stick voltage, continuous/symmetric mapping,
+  // bounded acceleration, immediate release, and safe restart after pauses.
+  assert(DriverThrottle::target(5) == 0);
+  assert(DriverThrottle::target(5.001f) < 0.002f);
+  assert(DriverThrottle::target(15) == 18);
+  assert(std::fabs(DriverThrottle::target(15.001f) - 18) < 0.002f);
+  assert(DriverThrottle::target(100) == 100);
+  float previous_throttle = -100;
+  for (int stick = -100; stick <= 100; ++stick) {
+    const float output = DriverThrottle::target(stick);
+    assert(output >= previous_throttle && std::fabs(output) <= 100);
+    assert(output == -DriverThrottle::target(-stick));
+    previous_throttle = output;
+  }
+  for (int sign : {-1, 1}) {
+    DriverThrottle throttle;
+    throttle.reset(0);
+    for (int ms = 10; ms <= 400; ms += 10) {
+      assert(std::fabs(throttle.update(sign * 100, ms) - sign * ms * 0.25f) < 0.001f);
+    }
+    assert(throttle.update(sign * 15, 410) == sign * 18); // Slow down immediately.
+    assert(throttle.update(-sign * 100, 420) == 0);       // Reverse through zero.
+    assert(throttle.update(-sign * 100, 430) == -sign * 2.5f);
+    assert(throttle.update(0, 440) == 0);                 // No lingering throttle.
+    assert(throttle.update(sign * 100, 1440) == sign * 5); // No jump after a stall.
+    throttle.reset(2000);
+    assert(throttle.update(sign * 100, 2010) == sign * 2.5f);
+    throttle.reset(3000);
+    for (int ms = 3010; ms <= 3100; ms += 10) throttle.update(sign * 15, ms);
+    assert(throttle.update(sign * 15, 3110) == sign * 18); // Small input settles.
+  }
   // Check the driver response around zero, throughout the signed input range,
   // and at full stick. Curves must never reverse input or lose full output.
   for (float blend : {0.f, 0.5f, 0.7f, 1.f}) {

@@ -3,6 +3,11 @@
 using namespace vex;
 
 namespace {
+// Pneumatic states for double-click L1. Invert the corresponding value if the
+// valve/tubing moves that mechanism the other way on the physical robot.
+constexpr bool bottom_shortcut_flippy_retracted = false;
+constexpr bool bottom_shortcut_grab_open = false;
+
 // True after a move command. The next idle loop latches the hold once, at the
 // height where the lift stopped, instead of re-latching it every loop.
 bool moving = false;
@@ -103,6 +108,11 @@ void dr4b_driver(bool up, bool down) {
     case Dr4bButtons::start_bottom:
       seeking_top = command == Dr4bButtons::start_top;
       seeking_bottom = !seeking_top;
+      if (seeking_bottom) {
+        // Set once when the shortcut starts, not on every lowering tick.
+        Flippy.set(bottom_shortcut_flippy_retracted);
+        Grab.set(bottom_shortcut_grab_open);
+      }
       seek_started_ms = now;
       break;
     case Dr4bButtons::automatic:

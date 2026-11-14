@@ -21,6 +21,7 @@ The default selection is `Override (empty)`. Its autonomous routine is ready for
 | `src/recorder.cpp` / `include/recorder.h` | Records a 15-second driver run to the SD card |
 | `tools/rec_receive.py` | Receives a recorded run over the Brain's USB cable when there is no SD card |
 | `tools/rec_to_auton.py` | Turns a recorded run into auton code (runs on your computer) |
+| `tools/rec_plot.py` | Draws a recorded run as a page: path map, actions, replay points, lift and heading |
 | `src/JAR-Template/` | Library motion algorithms; usually leave these alone initially |
 
 ## Wiring
@@ -96,21 +97,28 @@ The six legacy High Stakes routines marked `HS` remain migration references and 
   Each motor entry is `signed RPM,milliamps,temperature C`, labelled by side and port (for example `L13`).
   `N` reports how many motor objects are actually present in each drive group; the intended count is `3/3`.
   This exposes all six motors, including the middle motors, for comparing direction, load and thermal limits.
-- Driver arcade uses a continuous 5% deadband and a linear/cubic joystick curve.
-  In `main.cpp`'s `usercontrol()`, `throttle_curve = 0.00` and `turn_curve = 0.70`:
-  0 is linear after deadband remapping; 1 is cubic, giving finer small inputs.
-  Linear throttle gives small inputs more drive voltage for starting both sides.
+- Driver arcade keeps a 5% deadband. Throttle in `include/driver_throttle.h`
+  rises continuously to 18% output at 15% stick, then to 100% at full stick,
+  giving small inputs more voltage to overcome drivetrain friction.
+  Acceleration is limited to 250 output percentage points/second (0–100% in
+  about 0.4 s); reducing throttle or releasing the stick reduces output immediately.
+  Reversing first zeros the throttle, then ramps up in the opposite direction.
+  Calibration and recording countdowns reset the ramp; delayed loops are capped
+  at 20 ms of ramp progress. Turning retains `turn_curve = 0.70` in `main.cpp`.
   Full stick keeps full output. Forward/reverse and left/right are symmetric.
   Combined throttle/turn is scaled together to keep both sides within +/-12 V
-  without clipping away their steering ratio. This changes joystick sensitivity;
-  it does not add a time-based acceleration ramp. Auton PID keeps its existing output behavior.
+  without clipping away their steering ratio. Auton PID keeps its existing output behavior.
 - X toggles the clamp on three-wire A. Holding X toggles only once.
 - Y toggles the claw flip on three-wire C. Holding Y toggles only once.
 - Right moves the claw forward and Left moves it back on three-wire B. Releasing both or pressing both
   keeps the last state. Right writes true and Left writes false; confirm the valve/tubing direction
   on the robot. Up/Down no longer operate pneumatics; the old Up quick turn remains removed.
 - Hold R1 to raise the DR4B and L1 to lower it. Releasing (or pressing both) brakes at the current height.
-- Double-click R1 to send the DR4B all the way up, or L1 all the way down. It keeps going after you let go;
+- Double-click R1 to send the DR4B all the way up, or L1 all the way down.
+  Double-click L1 also retracts Flippy and opens the claw immediately when lowering starts.
+  The two valve states are configured at the top of `src/dr4b.cpp` (both default to `false`);
+  invert the corresponding value if the physical pneumatic direction is reversed.
+  It keeps going after you let go;
   pressing R1 or L1 again cancels it and gives you manual control.
 - Hold L2 for forward intake and R2 for reverse. Both default to 100% velocity. Adjust
   `intake_forward_speed_pct` and `intake_reverse_speed_pct` (0 to 100) at the top of `src/main.cpp`
@@ -279,6 +287,16 @@ memory until you send it over the USB cable.
    (`Override`). Each later install replaces that function with the selected recording. Build, upload,
    place the robot on the same starting spot, and run `Override`.
    Omit `--install` to print the generated code for review.
+6. To see the run before replaying it, draw it:
+
+   ```sh
+   python3 tools/rec_plot.py recordings/rec_001.csv --open
+   ```
+
+   This writes `recordings/rec_001.html` and opens it in your browser (it works offline). It shows the path
+   from above (forward and backward driving in different colors), every action where it happened, the
+   numbered `drive_to_point` targets the code will use, lift angle and heading over time, and the generated
+   code. Drag the slider, press **Play**, or hover a chart to move the robot along the path.
 
 How the run becomes code: every pneumatic, intake or lift action, and every change between forward and
 backward, ends a drive, so the action happens where you did it. Between those places the path is reduced to

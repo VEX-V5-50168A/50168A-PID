@@ -3,6 +3,7 @@
 #include "brain_menu.h"
 #include "calibration.h"
 #include "recorder.h"
+#include "driver_throttle.h"
 
 using namespace vex;
 competition Competition;
@@ -11,9 +12,8 @@ std::atomic<int> current_auton_selection{0};
 bool imu_ready = false;
 
 namespace {
-constexpr float throttle_curve = 0.00f;
-constexpr float turn_curve = 0.70f;
-constexpr int intake_forward_speed_pct = 100; 
+constexpr float turn_curve = 0.55f;
+constexpr int intake_forward_speed_pct = 100;
 constexpr int intake_reverse_speed_pct = 100;
 
 void stop_robot(brakeType drive_brake_mode) {
@@ -112,6 +112,8 @@ void usercontrol() {
   bool grab_was_pressed = Controller.ButtonX.pressing();
   bool flippy_was_pressed = Controller.ButtonY.pressing();
   timer driver_timer;
+  DriverThrottle throttle;
+  throttle.reset(driver_timer.time(msec));
   ControllerFeedback feedback;
   bool motors_stopped_for_calibration = false;
   bool drive_brake_needs_reset = true;
@@ -123,6 +125,7 @@ void usercontrol() {
 
     calibration_driver_running = true;
     if (calibration_active.load()) {
+      throttle.reset(driver_timer.time(msec));
 
       if (!motors_stopped_for_calibration) {
         stop_robot(coast);
@@ -173,7 +176,7 @@ void usercontrol() {
     int intake_pct = 0;
     if (!counting_down) {
       if (Controller.ButtonL2.pressing()) {
-        intake_pct = -intake_reverse_speed_pct;
+        intake_pct = intake_reverse_speed_pct;
       }
       if (Controller.ButtonR2.pressing()) {
         intake_pct = -intake_forward_speed_pct;
@@ -183,7 +186,13 @@ void usercontrol() {
       } else {
         float_intake.stop(brake);
       }
-      chassis.control_arcade(throttle_curve, turn_curve);
+      const float forward_pct = throttle.update(Controller.Axis3.value(), driver_timer.time(msec));
+      const float turn_pct = joystick_curve(Controller.Axis1.value(), turn_curve);
+      float left_voltage, right_voltage;
+      arcade_voltage_mix(forward_pct, turn_pct, left_voltage, right_voltage);
+      chassis.drive_with_voltage(left_voltage, right_voltage);
+    } else {
+      throttle.reset(driver_timer.time(msec));
     }
 
     const double now = driver_timer.time(msec);
