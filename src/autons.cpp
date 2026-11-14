@@ -23,27 +23,50 @@ void default_constants() {
   chassis.boomerang_setback = 0;
 }
 
-void override_auton() {
+void override_R_auton() {
   Grab.set(true);
-  wait(45, msec);                     // pause you made here
-  chassis.drive_distance(10);   // forward 10.0 in, reached at 2.2 s
+  wait(45, msec);
+  chassis.drive_distance(10, 0);   // forward 10.0 in, reached at 2.2 s
   wait(.2,sec);
   chassis.drive_with_voltage(-8, -8);  // back 14.9 in, reached at 2.9 s
   wait(1.1,sec);
-  chassis.drive_distance(11.9);     // forward 10.6 in, reached at 3.6 s
+  chassis.drive_distance(11.9, 0);
   chassis.turn_to_angle(80);
-  dr4b_move_to(59);                    // lift took 0.4 s when recorded
+  dr4b_move_to(59);
   wait(250, msec); 
-  Flippy.set(true);                    // pause you made here // back 1.0 in, reached at 5.0 s
+  Flippy.set(true);
   wait(250, msec);
   dr4b_move_to(46, 100, false);
-  chassis.drive_distance(12);
+  chassis.drive_distance(12.5, 80);
   wait(80,msec);
-  dr4b_move_to(20, 100, false);        // lift took 1.6 s when recorded; does not wait, the next line runs at once                  // pause you made here
-  wait(1, sec);    // forward 1.1 in, reached at 10.5 s
+  dr4b_move_to(10, 100, false);
+  wait(1, sec);
   Grab.set(false);
-  wait(300, msec);              // pause you made here
-  chassis.drive_distance(-24);   //
+  wait(300, msec);
+  chassis.drive_distance(-24, 80);
+}
+
+void override_L_auton(){
+  Grab.set(true);
+  wait(45, msec);
+  chassis.drive_distance(10, 0);   // forward 10.0 in, reached at 2.2 s
+  wait(.2,sec);
+  chassis.drive_with_voltage(-8, -8);  // back 14.9 in, reached at 2.9 s
+  wait(1.1,sec);
+  chassis.drive_distance(11.9, 0);
+  chassis.turn_to_angle(-80);
+  dr4b_move_to(59);
+  wait(250, msec); 
+  Flippy.set(true);
+  wait(250, msec);
+  dr4b_move_to(46, 100, false);
+  chassis.drive_distance(12.5, -80);
+  wait(80,msec);
+  dr4b_move_to(10, 100, false);
+  wait(1, sec);
+  Grab.set(false);
+  wait(300, msec);
+  chassis.drive_distance(-24, -80);
 }
 
 // All six High Stakes routes are retained below. Calls are migrated; these are not Override routes.

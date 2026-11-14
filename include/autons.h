@@ -3,7 +3,8 @@
 
 extern Drive chassis;
 void default_constants();
-void override_auton();
+void override_R_auton();
+void override_L_auton();
 
 // Legacy High Stakes routes for migration reference; not yet rewritten for the Override field.
 void L_left_AWP();

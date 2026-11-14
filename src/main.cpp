@@ -12,7 +12,7 @@ std::atomic<int> current_auton_selection{0};
 bool imu_ready = false;
 
 namespace {
-constexpr float turn_curve = 0.55f;
+constexpr float turn_curve = 0.2f;
 constexpr int intake_forward_speed_pct = 100;
 constexpr int intake_reverse_speed_pct = 100;
 
@@ -101,7 +101,8 @@ void autonomous() {
   chassis.set_coordinates(0, 0, 0);
 
   if (current_auton_selection.load() == 0) {
-    override_auton();
+    override_R_auton();
+    override_L_auton();
   }
 
   stop_robot(hold);
