@@ -7,7 +7,7 @@ Writes recordings/rec_001.html next to the CSV and prints its path (--open also 
   * a map of the path the robot drove, seen from above, with the start pose at (0, 0) facing up,
     forward and backward driving in different colors, and every action (clamp, pistons, intake, lift)
     marked where it happened;
-  * the points tools/rec_to_auton.py would turn into drive_to_point() lines, numbered in order,
+  * the points tools/rec_to_auton.py would turn into drive_distance() lines, numbered in order,
     so you can see how the replay will simplify the path;
   * lift angle and heading over time, a time slider (and Play) that moves the robot on the map,
     and the generated code.
@@ -54,15 +54,19 @@ def plan(code):
     """Replay steps parsed from the generated code: (kind, text, x, y, angle)."""
     body = code[code.index("{") + 1:code.rindex("}")]
     steps = []
+    x = y = 0.0
     for line in body.splitlines():
         text = line.strip()
         if not text or text.startswith("//"):
             continue
         statement = text.split("//")[0].strip()
-        point = re.match(r"chassis\.drive_to_point\((-?[\d.]+), (-?[\d.]+)\)", statement)
+        point = re.match(r"chassis\.drive_distance\((-?[\d.]+), (-?[\d.]+)\)", statement)
         turn = re.match(r"chassis\.turn_to_angle\((-?[\d.]+)\)", statement)
         if point:
-            steps.append({"kind": "point", "text": text, "x": float(point[1]), "y": float(point[2])})
+            distance, heading = float(point[1]), math.radians(float(point[2]))
+            x += distance * math.sin(heading)
+            y += distance * math.cos(heading)
+            steps.append({"kind": "point", "text": text, "x": x, "y": y})
         elif turn:
             steps.append({"kind": "turn", "text": text, "angle": float(turn[1])})
         else:
@@ -188,7 +192,7 @@ text { fill: var(--ink-2); font: 11px system-ui, -apple-system, "Segoe UI", sans
       <div class="legend">
         <span><i style="border-color:var(--forward)"></i>Driving forward</span>
         <span><i style="border-color:var(--backward)"></i>Driving backward</span>
-        <span><i class="dot"></i>Replay points (drive_to_point, numbered)</span>
+        <span><i class="dot"></i>Replay points (drive_distance, numbered)</span>
         <span><i class="tick"></i>Action</span>
       </div>
       <svg id="map" role="img" aria-label="Map of the recorded path"></svg>
@@ -252,7 +256,7 @@ const stats = document.getElementById("stats");
 [[D.summary.seconds.toFixed(1) + " s", "recorded"], [D.summary.distance.toFixed(1) + " in", "driven"],
  [`(${fmt(D.summary.end[0], 1)}, ${fmt(D.summary.end[1], 1)})`, "end position, in"],
  [fmt(S[S.length - 1][6], 1) + "°", "end heading (+ right, − left)"],
- [String(D.plan.filter(p => p.kind === "point").length), "drive_to_point lines"],
+ [String(D.plan.filter(p => p.kind === "point").length), "drive_distance lines"],
  [String(D.events.length), "actions"]].forEach(([v, l]) => {
   const d = document.createElement("div"); d.className = "stat";
   const b = document.createElement("b"); b.textContent = v; const s = document.createElement("span"); s.textContent = l;
@@ -294,7 +298,7 @@ S.forEach(s => {
   runDir = d; run.push(s);
 });
 flush();
-// Replay plan: straight legs between the numbered drive_to_point targets.
+// Replay plan: straight legs between the numbered drive_distance targets.
 const planG = el("g", {}, map);
 el("polyline", {points: points.map(p => `${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(" "), fill: "none",
   stroke: "var(--plan)", "stroke-width": 1.5, opacity: 0.85}, planG);
@@ -307,7 +311,7 @@ D.plan.forEach((p, k) => {
   el("circle", {cx: X(p.x), cy: Y(p.y), r: 12, fill: "transparent"}, g);  // Larger hit area than the mark.
   const dot = el("circle", {cx: X(p.x), cy: Y(p.y), r: 5, fill: "var(--plan)", stroke: "var(--surface)", "stroke-width": 2}, g);
   const label = txt(g, X(p.x) + 8, Y(p.y) - 8, String(number)); label.style.fill = "var(--ink)"; label.style.fontWeight = 600;
-  const lines = [`drive_to_point #${number}`, `(${p.x.toFixed(1)}, ${p.y.toFixed(1)}) in`];
+  const lines = [`drive_distance #${number}`, `(${p.x.toFixed(1)}, ${p.y.toFixed(1)}) in`];
   const on = ev => { showTip(ev, lines); dot.setAttribute("r", 7); highlight(k, true); };
   const off = () => { hideTip(); dot.setAttribute("r", 5); highlight(k, false); };
   g.addEventListener("pointermove", on); g.addEventListener("pointerleave", off);

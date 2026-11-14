@@ -1,4 +1,5 @@
 #include "vex.h"
+#include <cmath>
 
 using namespace vex;
 
@@ -161,4 +162,23 @@ void dr4b_move_to(double angle_deg, double speed_pct, bool wait) {
   moving = true; // Driver control re-latches the hold if it takes over mid-move.
   const double motor_deg = dr4b_clamp_target(angle_deg, dr4b_settings) * dr4b_gear_ratio;
   dr4b_motors.spinToPosition(motor_deg, deg, speed_pct, velocityUnits::pct, wait);
+}
+
+bool dr4b_wait_for(double angle_deg, double timeout_ms) {
+  if ((!rotation_bar.installed() && !rotation_bar2.installed()) || !std::isfinite(angle_deg) ||
+      !std::isfinite(timeout_ms) || timeout_ms <= 0) {
+    dr4b_hold();
+    return false;
+  }
+  const double target = dr4b_clamp_target(angle_deg, dr4b_settings);
+  timer elapsed;
+  double settled_ms = 0;
+  while (elapsed.time(msec) < timeout_ms) {
+    if (fabs(dr4b_angle() - target) <= 2) settled_ms += 10;
+    else settled_ms = 0;
+    if (settled_ms >= 50) return true;
+    wait(10, msec);
+  }
+  dr4b_hold();
+  return false;
 }

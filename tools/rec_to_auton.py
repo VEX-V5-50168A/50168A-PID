@@ -10,7 +10,7 @@ How the run is cut into steps:
   * Every action (pneumatics, intake, lift) and every change between driving forward and backward
     ends a drive, so the action happens at the place where you did it.
   * Between those places the driven path is reduced to as few points as possible while staying
-    within --tolerance inches of where you actually drove. Each point becomes a drive_to_point().
+    within --tolerance inches of where you actually drove. Each segment becomes a drive_distance(distance, heading).
   * A turn_to_angle() is added when the robot has to face a new direction first.
 The replay does not copy your speed: each motion runs as fast as its PID settings allow.
 """
@@ -32,7 +32,7 @@ REVERSAL_IN = 1.0         # Travel the other way before it counts as a change of
 MIN_DRIVE_IN = 1.0        # Shorter moves between two actions are dropped.
 TURN_FIRST_DEG = 10       # Starting from rest: turn in place first when the point is further off than this.
 CURVE_TURN_DEG = 45       # Already rolling along a curve: only stop to turn for a corner sharper than this.
-SHORT_DRIVE_IN = 3.0      # Shorter moves never get a turn first; drive_to_point corrects on the way.
+SHORT_DRIVE_IN = 3.0      # Shorter moves never get a turn first; heading PID corrects on the way.
 FIX_HEADING_DEG = 8       # Re-aim before an action when the recorded heading differs by more than this.
 MIN_WAIT_MS = 150
 LIFT_REVERSAL_DEG = 2.0   # The lift must come back this far from a peak before it counts as turning around,
@@ -268,26 +268,46 @@ def convert(rows, name, tolerance, source):
         net = run.travel[b] - run.travel[a]
         if abs(net) < MIN_DRIVE_IN and math.dist(position, run.xy[b]) < MIN_DRIVE_IN:
             return
-        backward = net < 0
         kept = simplify(run.xy[a:b + 1], tolerance)
         from_rest = run.still(a)
+        segment_start = a
         for k in kept[1:]:
-            target = run.xy[a + k]
-            arrived = a + k  # The robot may have stood here for a while: report when it first arrived.
-            while arrived > a and abs(run.travel[arrived - 1] - run.travel[a + k]) < 0.05:
-                arrived -= 1
-            length = math.dist(position, target)
+            end = a + k
+            distance = run.travel[end] - run.travel[segment_start]
+            length = abs(distance)
             if length < MIN_DRIVE_IN / 2:
                 continue
-            aim = bearing(position, target) + (180 if backward else 0)
+            # Encoder distance, IMU heading. Weight by translation so an in-place
+            # turn at either end does not bias the heading of the straight leg.
+            sx = sy = 0.0
+            for j in range(segment_start + 1, end + 1):
+                weight = abs(run.travel[j] - run.travel[j - 1])
+                mid = run.heading[j - 1] + wrap180(run.heading[j] - run.heading[j - 1]) / 2
+                sx += weight * math.sin(math.radians(mid))
+                sy += weight * math.cos(math.radians(mid))
+            aim = math.degrees(math.atan2(sx, sy)) if math.hypot(sx, sy) > 1e-9 else facing
+            aim = round(aim) % 360
+            arrived = end
+            while arrived > segment_start and abs(run.travel[arrived - 1] - run.travel[end]) < 0.05:
+                arrived -= 1
             limit = TURN_FIRST_DEG if from_rest else CURVE_TURN_DEG
             if length >= SHORT_DRIVE_IN and abs(wrap180(aim - facing)) > limit:
                 turn_to(aim)
             from_rest = False
-            items.append(("motion", f"chassis.drive_to_point({target[0]:.1f}, {target[1]:.1f});",
-                          f"{'back' if backward else 'forward'} {length:.1f} in, "
+            items.append(("motion", f"chassis.drive_distance({distance:.1f}, {aim});",
+                          f"{'back' if distance < 0 else 'forward'} {length:.1f} in, "
                           f"reached at {run.t[arrived] / 1000:.1f} s"))
-            position, facing = target, aim
+            position, facing = run.xy[end], aim
+            segment_start = end
+
+    pending_lift = None
+
+    def finish_lift():
+        nonlocal pending_lift
+        if pending_lift is not None:
+            items.append(("blocking", f"if (!dr4b_wait_for({pending_lift})) {{ chassis.drive_stop(hold); return; }}",
+                          "finish previous lift move; abort route if it cannot arrive"))
+            pending_lift = None
 
     previous = 0
     for index in splits:
@@ -296,13 +316,33 @@ def convert(rows, name, tolerance, source):
         here = actions.get(index, [])
         last = index == run.n - 1
         standing = run.still(index)
-        if (here or last) and standing and abs(wrap180(run.heading[index] - facing)) > FIX_HEADING_DEG:
-            turn_to(run.heading[index], "heading when you did the next step" if here else "final heading")
+        # A claw action just before restarting can look "moving" in a centered
+        # window. Also inspect the preceding window so its dwell is not lost.
+        before = run.index_at(run.t[index] - STILL_WINDOW_MS)
+        pneumatic = any(isinstance(code, str) and code.startswith(("Grab.set(", "Flippy.set(", "Rotate.set("))
+                        for code, _, _ in here)
+        if pneumatic and run.t[index] - run.t[before] >= STILL_WINDOW_MS:
+            history = run.travel[before:index + 1]
+            standing = standing or max(history) - min(history) < STILL_TRAVEL_IN
+        if pneumatic and standing:
+            finish_lift()  # Do not release a held object while the pending lift is still travelling.
+        needs_turn = (here or last) and standing and abs(wrap180(run.heading[index] - facing)) > FIX_HEADING_DEG
+        # Start a lift that overlapped a recorded turn before that blocking turn.
+        concurrent = [(code, comment, end) for code, comment, end in here
+                      if end is not None and run.motion_resumes(index) < end]
+        for code, comment, end in concurrent:
+            finish_lift()
+            items.append(("instant", f"dr4b_move_to({code}, 100, false);", comment + "; overlaps chassis motion"))
+            pending_lift = code
+        here = [action for action in here if action not in concurrent]
+        if needs_turn:
+            turn_to(run.heading[index], "heading at recorded action" if actions.get(index) else "final heading")
         pause_from = index
         for code, comment, lift_end in here:
             if lift_end is None:
                 items.append(("instant", code, comment))
                 continue
+            finish_lift()
             # A lift move made while standing still is waited for; one made while driving is not.
             waits = standing and run.motion_resumes(index) >= lift_end
             if waits:
@@ -310,14 +350,20 @@ def convert(rows, name, tolerance, source):
                 pause_from = max(pause_from, lift_end)
             else:
                 items.append(("instant", f"dr4b_move_to({code}, 100, false);",
-                              comment + "; does not wait, the next line runs at once"))
+                              comment + "; overlaps chassis motion"))
+                pending_lift = code
         if here and standing and not last:
             # A split exactly where a blocking lift move ended (the next move starting at once) ends the pause.
             following = [s for s in splits if s > index and s >= pause_from]
             resume = min(run.motion_resumes(pause_from), following[0] if following else run.n - 1)
             pause = run.t[resume] - run.t[pause_from]
+            if any(isinstance(code, str) and code.startswith(("Grab.set(", "Flippy.set(", "Rotate.set("))
+                   for code, _, _ in here):
+                pause = max(pause, 300)  # Mechanical dwell, not a sensor-confirmed completion.
             if pause >= MIN_WAIT_MS:
                 items.append(("blocking", f"wait({int(round(pause / 50) * 50)}, msec);", "pause you made here"))
+
+    finish_lift()
 
     while items and items[-1][1].startswith("wait("):
         items.pop()  # Nothing follows, so there is nothing to wait for.
@@ -334,14 +380,16 @@ def convert(rows, name, tolerance, source):
             lines.append(("chassis.drive_stop(hold);", ""))
 
     motions = sum(1 for kind, _, _ in items if kind == "motion")
-    width = max((len(code) for code, _ in lines), default=0)
+    width = min(70, max((len(code) for code, _ in lines), default=0))
     out = [
         f"// Generated by tools/rec_to_auton.py from {source}: "
         f"{run.t[-1] / 1000:.1f} s recorded, {motions} motions, {len(items) - motions} other steps.",
         "// Place the robot exactly where and how it stood when A was pressed: that spot is (0, 0), heading 0.",
-        "// Points are (x, y) in inches: x = to the right, y = forward, both as seen from the start pose.",
+        "// Distances are encoder inches (negative = reverse); headings come from the IMU.",
         "// Angles are degrees, clockwise-positive. wait() lines are pauses you made after an action;",
-        "// shorten the ones that were only your reaction time. This is a first draft: tune it on the field.",
+        "// Replay timing differs from the recording; curves are approximated by straight segments.",
+        "// Stopped pneumatic actions allow at least 300 ms; verify the actual mechanism on the robot.",
+        "// Pending lift moves are checked before another lift target and before the route ends.",
         f"void {name}() {{",
     ]
     for code, comment in lines:

@@ -295,7 +295,7 @@ memory until you send it over the USB cable.
 
    This writes `recordings/rec_001.html` and opens it in your browser (it works offline). It shows the path
    from above (forward and backward driving in different colors), every action where it happened, the
-   numbered `drive_to_point` targets the code will use, lift angle and heading over time, and the generated
+   estimated endpoints of the numbered `drive_distance` commands, lift angle and heading over time, and the generated
    code. Drag the slider, press **Play**, or hover a chart to move the robot along the path.
 
 How the run becomes code: every pneumatic, intake or lift action, and every change between forward and
@@ -443,3 +443,11 @@ The migration also compared all six old routes against the original motion targe
 A successful build or math check does not mean the old PID settings suit the new robot.
 
 To revert, use the original `Team_A_Official-2025-02-08T11-54-40` project in Downloads. It has not been overwritten.
+
+Recording conversion now emits `drive_distance(signed_inches, imu_heading)` and `turn_to_angle()`. Distance comes from the mean of the two drive encoder readings; reverse travel is negative. Recorded X/Y is used only to simplify the curve into segments and display the preview, not as replay targets. Curves become approximate straight legs and need field tuning.
+
+### Recording replay sequencing
+
+The converter tracks nonblocking lift moves. Before issuing another lift target, operating stopped pneumatics, or ending the route, it emits `dr4b_wait_for(target)` (2 bar degrees for 50 ms, maximum wait 3 s). A timeout holds the lift and returns from the route. A lift that overlaps a recorded chassis turn is started before that turn where the detected event boundaries permit it. Stopped pneumatic actions get at least 300 ms of dwell; this is not a sensor-confirmed completion.
+
+Generated routes remain approximations: speed, total duration, curved paths and exact overlap depend on the actual robot. Preview before installing; `--install` replaces manual edits in the selected function.

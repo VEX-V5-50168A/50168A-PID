@@ -167,3 +167,7 @@ double dr4b_motor_angle(int which);   // Bar degrees measured by that motor alon
 // Auton: move to an angle (kept within the limits) and hold there.
 // wait = true returns once the lift arrives, or after 3 seconds if it is stuck.
 void dr4b_move_to(double angle_deg, double speed_pct = 100, bool wait = true);
+
+// Wait for a previously started move without issuing a new motor command.
+// Returns false and holds the lift on timeout. Targets use bar degrees.
+bool dr4b_wait_for(double angle_deg, double timeout_ms = 3000);
