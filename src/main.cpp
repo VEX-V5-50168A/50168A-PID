@@ -13,8 +13,9 @@ bool imu_ready = false;
 
 namespace {
 constexpr float turn_curve = 0.2f;
-constexpr int intake_forward_speed_pct = 100;
-constexpr int intake_reverse_speed_pct = 100;
+constexpr int intake_forward_speed_pct = 86;
+constexpr int intake_l2_full_speed_pct = 100; // Same direction as R2, full speed.
+constexpr int intake_down_reverse_speed_pct = 100; // Original L2 direction.
 
 void stop_robot(brakeType drive_brake_mode) {
   chassis.drive_stop(drive_brake_mode);
@@ -100,9 +101,13 @@ void autonomous() {
   default_constants();
   chassis.set_coordinates(0, 0, 0);
 
-  if (current_auton_selection.load() == 0) {
-    override_R_auton();
-    override_L_auton();
+  // Run exactly one route matching the Brain menu order.
+  switch (current_auton_selection.load()) {
+    case 0: override_R_auton(); break;
+    case 1: override_L_auton(); break;
+    case 2: override_R_RED_auton(); break;
+    case 3: override_L_RED_auton(); break;
+    default: break;
   }
 
   stop_robot(hold);
@@ -176,8 +181,11 @@ void usercontrol() {
 
     int intake_pct = 0;
     if (!counting_down) {
+      if (Controller.ButtonDown.pressing()) {
+        intake_pct = intake_down_reverse_speed_pct;
+      }
       if (Controller.ButtonL2.pressing()) {
-        intake_pct = intake_reverse_speed_pct;
+        intake_pct = -100;
       }
       if (Controller.ButtonR2.pressing()) {
         intake_pct = -intake_forward_speed_pct;

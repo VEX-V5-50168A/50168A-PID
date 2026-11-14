@@ -28,7 +28,7 @@ void override_R_auton() {
   wait(45, msec);
   chassis.drive_distance(10, 0);   // forward 10.0 in, reached at 2.2 s
   wait(.2,sec);
-  chassis.drive_with_voltage(-8, -8);  // back 14.9 in, reached at 2.9 s
+  chassis.drive_with_voltage(-8, -8);
   wait(1.1,sec);
   chassis.drive_distance(11.9, 0);
   chassis.turn_to_angle(80);
@@ -37,7 +37,7 @@ void override_R_auton() {
   Flippy.set(true);
   wait(250, msec);
   dr4b_move_to(46, 100, false);
-  chassis.drive_distance(12.5, 80);
+  chassis.drive_distance(12.6, 80);
   wait(80,msec);
   dr4b_move_to(10, 100, false);
   wait(1, sec);
@@ -51,7 +51,7 @@ void override_L_auton(){
   wait(45, msec);
   chassis.drive_distance(10, 0);   // forward 10.0 in, reached at 2.2 s
   wait(.2,sec);
-  chassis.drive_with_voltage(-8, -8);  // back 14.9 in, reached at 2.9 s
+  chassis.drive_with_voltage(-8, -8);
   wait(1.1,sec);
   chassis.drive_distance(11.9, 0);
   chassis.turn_to_angle(-80);
@@ -60,7 +60,7 @@ void override_L_auton(){
   Flippy.set(true);
   wait(250, msec);
   dr4b_move_to(46, 100, false);
-  chassis.drive_distance(12.5, -80);
+  chassis.drive_distance(12.6, -80);
   wait(80,msec);
   dr4b_move_to(10, 100, false);
   wait(1, sec);
@@ -76,55 +76,58 @@ void override_L_auton(){
 // The old conveyor was replaced by the DR4B, so its commands were removed; the waits around them remain.
 // wait(..., sec) uses seconds; wait(..., msec) uses milliseconds. Do not confuse the units.
 
-void R_right_AWP(){
-  chassis.drive_distance(-10, 0);
-  chassis.drive_stop(hold);
-  chassis.drive_distance(-9, 0);
-  chassis.drive_stop(hold);
+void override_R_RED_auton(){
   Grab.set(true);
-  wait(.5,sec);
-  float_intake.spin(reverse, 70,pct);
-  chassis.turn_to_angle(270);
-  chassis.drive_stop(hold);
-  chassis.drive_distance(12, 270);
-  chassis.drive_stop(hold);
-  wait(1.3,sec);
-  chassis.turn_to_angle(180);
-  chassis.drive_stop(hold);
-  chassis.drive_distance(6, 180);
-  chassis.drive_stop(hold);
-  wait(1.2,sec);
-  float_intake.stop(brake);
-  chassis.drive_distance(-4, 180);
-  chassis.drive_stop(hold);
-  chassis.turn_to_angle(90);
-  chassis.drive_stop(hold);
-  chassis.drive_distance(14, 90);
-  chassis.drive_stop(hold);
-  chassis.drive_distance(5, 90);
-  chassis.drive_stop(hold);
+  wait(45, msec);
+  chassis.drive_distance(10, 0);   // forward 10.0 in, reached at 2.2 s
+  wait(.2,sec);
+  chassis.drive_with_voltage(-8, -8);
+  wait(1.1,sec); // Let the extra reverse move finish before driving forward.
+  chassis.drive_distance(10, 0);
+  wait(.2,sec);
+  chassis.drive_with_voltage(-8, -8);
+  wait(1.1,sec);
+  chassis.drive_distance(11.9, 0);
+  chassis.turn_to_angle(80);
+  dr4b_move_to(59);
+  wait(250, msec); 
+  Flippy.set(true);
+  wait(250, msec);
+  dr4b_move_to(46, 100, false);
+  chassis.drive_distance(12.6, 80);
+  wait(80,msec);
+  dr4b_move_to(10, 100, false);
+  wait(1, sec);
+  Grab.set(false);
+  wait(300, msec);
+  chassis.drive_distance(-24, 80);
 }
 
-void R_left_AWP(){
-  chassis.drive_distance(-10, 0);
-  chassis.drive_stop(hold);
-  chassis.drive_distance(-9, 0);
-  chassis.drive_stop(hold);
+void override_L_RED_auton(){
   Grab.set(true);
-  wait(.5,sec);
-  float_intake.spin(reverse, 70,pct);
-  chassis.turn_to_angle(90);
-  chassis.drive_stop(hold);
-  chassis.drive_distance(12, 90);
-  chassis.drive_stop(hold);
-  wait(1.2,sec);
-  float_intake.stop(brake);
-  chassis.turn_to_angle(270);
-  chassis.drive_stop(hold);
-  chassis.drive_distance(16, 270);
-  chassis.drive_stop(hold);
-  chassis.drive_distance(5, 270);
-  chassis.drive_stop(hold);
+  wait(45, msec);
+  chassis.drive_distance(10, 0);   // forward 10.0 in, reached at 2.2 s
+  wait(.2,sec);
+  chassis.drive_with_voltage(-8, -8);
+  wait(1.1,sec);
+  chassis.drive_distance(10, 0);   // forward 10.0 in, reached at 2.2 s
+  wait(.2,sec);
+  chassis.drive_with_voltage(-8, -8);
+  wait(1.1,sec);
+  chassis.drive_distance(11.9, 0);
+  chassis.turn_to_angle(-80);
+  dr4b_move_to(59);
+  wait(250, msec); 
+  Flippy.set(true);
+  wait(250, msec);
+  dr4b_move_to(46, 100, false);
+  chassis.drive_distance(12.6, -80);
+  wait(80,msec);
+  dr4b_move_to(10, 100, false);
+  wait(1, sec);
+  Grab.set(false);
+  wait(300, msec);
+  chassis.drive_distance(-24, -80);
 }
 
 

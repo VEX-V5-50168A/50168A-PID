@@ -1,6 +1,6 @@
 #pragma once
 
-constexpr int calibration_selection_start = 7;
+constexpr int calibration_selection_start = 4;
 // The DR4B lift page follows the three calibration pages. Like them, it runs no auton route.
 constexpr int lift_page_selection = calibration_selection_start + 3;
 

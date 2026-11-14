@@ -120,9 +120,11 @@ The six legacy High Stakes routines marked `HS` remain migration references and 
   invert the corresponding value if the physical pneumatic direction is reversed.
   It keeps going after you let go;
   pressing R1 or L1 again cancels it and gives you manual control.
-- Hold L2 for forward intake and R2 for reverse. Both default to 100% velocity. Adjust
-  `intake_forward_speed_pct` and `intake_reverse_speed_pct` (0 to 100) at the top of `src/main.cpp`
-  to set each speed. R2 takes priority when both are held. Releasing both stops the intake.
+- Hold R2 for intake at `intake_forward_speed_pct` (currently 86%). Hold L2 for the
+  same direction at 100% (`intake_l2_full_speed_pct`). Both settings are at the top of
+  `src/main.cpp`. Hold Down for the original L2 direction at 100%
+  (`intake_down_reverse_speed_pct`). Priority when multiple intake buttons are held:
+  R2, then L2, then Down. Releasing all three stops the intake.
 - The controller screen shows the DR4B angle (`Lift ... deg`), and the controller buzzes once when the lift
   reaches its top limit.
 
@@ -451,3 +453,8 @@ Recording conversion now emits `drive_distance(signed_inches, imu_heading)` and 
 The converter tracks nonblocking lift moves. Before issuing another lift target, operating stopped pneumatics, or ending the route, it emits `dr4b_wait_for(target)` (2 bar degrees for 50 ms, maximum wait 3 s). A timeout holds the lift and returns from the route. A lift that overlaps a recorded chassis turn is started before that turn where the detected event boundaries permit it. Stopped pneumatic actions get at least 300 ms of dwell; this is not a sensor-confirmed completion.
 
 Generated routes remain approximations: speed, total duration, curved paths and exact overlap depend on the actual robot. Preview before installing; `--install` replaces manual edits in the selected function.
+
+### Autonomous menu routing
+
+The Brain menu selects exactly one routine: `Override R`, `Override L`, `Override R RED`, or `Override L RED`, in that order (indices 0–3). Default is `Override R`. Calibration and lift pages follow these four entries and do not run a route.
+

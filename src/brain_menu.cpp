@@ -7,8 +7,7 @@
 
 namespace {
 const char* const auton_names[] = {
-    "Override (empty)", "HS L left AWP", "HS L right AWP",
-    "HS R left AWP", "HS R right AWP", "HS Skills", "HS red AWP"
+    "Override R", "Override L", "Override R RED", "Override L RED"
 };
 static_assert(sizeof(auton_names) / sizeof(auton_names[0]) == calibration_selection_start,
               "Calibration must follow the auton entries");
