@@ -8,8 +8,7 @@
 
 // Driver-run recorder: drive a 15-second run by hand, save what the robot did to the SD card,
 // then turn the saved file into auton code on a computer with tools/rec_to_auton.py.
-// Position comes from the same odometry the auton motions use (left + right drive encoders + IMU),
-// so a recorded point means the same thing to chassis.drive_to_point() during replay.
+// Position comes from chassis odometry, using the same coordinate conventions as chassis.drive_to_point().
 
 constexpr double recorder_limit_ms = 15000; // Length of the autonomous period.
 constexpr double recorder_warn_ms = 12000;  // One buzz when 3 seconds are left.
@@ -166,7 +165,9 @@ struct RecorderLogic {
 //   intake_pct:   the intake command sent this loop.
 // Buttons: A starts a 3-second countdown, B stops (or cancels), Up sends the last run over USB.
 // The last run stays in memory until the next recording or until the program stops.
-void recorder_tick(bool allowed, bool imu_ready, bool driver_input, int intake_pct, double now_ms);
+// Returns true when it braked the drive itself (recording armed or finished,
+// which also pauses to save): the caller must restart its drive ramps from 0.
+bool recorder_tick(bool allowed, bool imu_ready, bool driver_input, int intake_pct, double now_ms);
 void recorder_cancel();              // Drop an armed or running recording, or stop a USB send.
 bool recorder_counting_down();       // Pause driver commands until the countdown ends.
 bool recorder_sending();             // A USB send is in progress: other code should not print.

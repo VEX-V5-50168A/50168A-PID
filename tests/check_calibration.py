@@ -16,8 +16,11 @@ with tempfile.TemporaryDirectory(prefix="50168a-calibration-") as directory:
 #include <cstdio>
 #include <cstring>
 #include <cmath>
+#include <limits>
 #include <string>
 #include <vector>
+#include "JAR-Template/odom.h"
+#include "JAR-Template/util.h"
 int capture_motor_printf(const char* format, ...);
 #define printf capture_motor_printf
 namespace vex {
@@ -42,19 +45,30 @@ struct controller {
   axis Axis1, Axis3;
 };
 struct screen {
+  struct Line { int x1, y1, x2, y2; };
   bool touched = false;
   int x = 0, y = 0, frames = 0;
   std::vector<std::string> lines;
+  std::vector<Line> strokes;
   bool pressing() { return touched; }
   int xPosition() { return x; }
   int yPosition() { return y; }
   void setFont(fontType) {}
   template <class T> void setPenColor(T) {}
   template <class T> void setFillColor(T) {}
-  void clearScreen(color) { lines.clear(); }
+  void setPenWidth(int) {}
+  void clearScreen(color) { lines.clear(); strokes.clear(); }
   int getStringWidth(const char* text) { return std::strlen(text) * 10; }
   void drawRectangle(int x, int y, int w, int h) {
     assert(x >= 0 && y >= 0 && x + w <= 480 && y + h <= 240);
+  }
+  void drawLine(int x1, int y1, int x2, int y2) {
+    assert(x1 >= 0 && x1 < 480 && x2 >= 0 && x2 < 480);
+    assert(y1 >= 0 && y1 < 240 && y2 >= 0 && y2 < 240);
+    strokes.push_back({x1, y1, x2, y2});
+  }
+  void drawCircle(int x, int y, int r) {
+    assert(x - r >= 0 && x + r < 480 && y - r >= 0 && y + r < 240);
   }
   void render() { ++frames; }
   void append(int x, int y, const char* format, va_list args) {
@@ -76,6 +90,8 @@ struct sensor {
   bool installed() { return connected; }
   bool isCalibrating() { return calibrating; }
   double rotation(rotationUnits) { return reading; }
+  double pitch() { return 0; }
+  double roll() { return 0; }
 };
 struct motor {
   int stops = 0;
@@ -90,19 +106,33 @@ struct motor {
 };
 struct motor_group { int count() { return 3; } };
 }
-enum drive_setup { ZERO_TRACKER_NO_ODOM, TANK_ONE_FORWARD_ROTATION,
+enum drive_setup { ZERO_TRACKER_NO_ODOM, TANK_ONE_FORWARD_ROTATION, TANK_ONE_SIDEWAYS_ROTATION,
   TANK_TWO_ROTATION, HOLONOMIC_TWO_ROTATION };
 struct Drive {
   vex::motor_group DriveL, DriveR;
   enum drive_setup drive_setup = ZERO_TRACKER_NO_ODOM;
-  vex::sensor Gyro, R_ForwardTracker;
-  double left = 0, right = 0, tracker = 0;
+  vex::sensor Gyro, R_ForwardTracker, R_SidewaysTracker;
+  double left = 0, right = 0, tracker = 0, sideways = 0;
   int stops = 0, tracker_reads = 0;
-  void drive_stop(vex::brakeType) { ++stops; }
+  vex::brakeType last_stop = vex::brake;
+  void drive_stop(vex::brakeType mode) { ++stops; last_stop = mode; }
   double get_left_position_in() { return left; }
   double get_right_position_in() { return right; }
-  double get_ForwardTracker_position() { ++tracker_reads; return tracker; }
+  double get_ForwardTracker_position() {
+    if (drive_setup == TANK_ONE_SIDEWAYS_ROTATION) return (left + right) / 2;
+    ++tracker_reads;
+    return tracker;
+  }
+  double get_SidewaysTracker_position() {
+    return R_SidewaysTracker.connected ? sideways : std::numeric_limits<double>::quiet_NaN();
+  }
   double get_absolute_heading() { return Gyro.reading; }
+  double get_unwrapped_heading() { return Gyro.reading; }
+  Odom make_odometry() const {
+    Odom tracker{};
+    tracker.set_physical_distances(0, 7.5f);
+    return tracker;
+  }
 };
 extern Drive chassis;
 extern vex::brain Brain;
@@ -136,6 +166,7 @@ vex::motor float_intake, LF, LM, LB, RF, RM, RB;
 int lift_holds = 0;
 void dr4b_hold() { ++lift_holds; }
 bool usb_send_running = false;
+bool anti_tip_armed = true;
 bool recorder_sending() { return usb_send_running; }
 const Dr4bSettings dr4b_settings = {100, 60, 95, 25, 15};
 int bench_calls = 0, bench_which = -1;
@@ -227,7 +258,7 @@ int main() {
   tap(brain_ui::next);
   assert(selection == 1);
   down(240, 210); // Home Calibrate overlaps Reset/Start: consume the entry tap.
-  assert(selection == 7 && displays("Tap Start"));
+  assert(selection == calibration_selection_start && displays("Tap Start"));
   assert(calibration_active.load());
   down(350, 210); // Sliding a held finger must not start a measurement.
   assert(displays("Tap Start"));
@@ -259,7 +290,7 @@ int main() {
   // Reverse travel is valid, uses sensor deltas rather than total positions,
   // and never probes the uninstalled placeholder tracking wheel.
   tap(brain_ui::tabs[1]);
-  assert(selection == 8 && displays("Actual travel: 48.0"));
+  assert(selection == calibration_selection_start + 1 && displays("Actual travel: 48.0"));
   chassis.left = 100; chassis.right = 200;
   tap(brain_ui::action);
   tap(brain_ui::distance_steps[3]);
@@ -317,7 +348,7 @@ int main() {
   assert(displays("Tap Start"));
   tap(brain_ui::action);
   tap(brain_ui::tabs[2]);
-  assert(selection == 9 && displays("Tap Start"));
+  assert(selection == calibration_selection_start + 2 && displays("Tap Start"));
   tap(brain_ui::action);
   vex::now += 5000;
   tap(brain_ui::action); // Drift must still run the full ten seconds.
@@ -327,10 +358,10 @@ int main() {
   assert(displays("Observed drift: +0.600 deg/min"));
 
   tap(brain_ui::menu);
-  assert(selection == 1 && displays("HS L left AWP")); // Restore prior auton.
+  assert(selection == 1 && displays("Override L")); // Restore prior auton.
   assert(!calibration_active.load());
   tap(brain_ui::calibrate);
-  assert(selection == 7 && displays("Tap Start"));
+  assert(selection == calibration_selection_start && displays("Tap Start"));
   tap(brain_ui::action);
   // Enabling competition discards the session without stopping motors or drawing.
   const int stops = chassis.stops, mechanism_stops = float_intake.stops + lift_holds;
@@ -340,7 +371,7 @@ int main() {
   assert(!calibration_active.load());
   tap(brain_ui::tabs[1]);
   down(350, 210);
-  assert(selection == 7 && chassis.stops == stops && Brain.Screen.frames == frames);
+  assert(selection == calibration_selection_start && chassis.stops == stops && Brain.Screen.frames == frames);
   assert(float_intake.stops + lift_holds == mechanism_stops);
   disabled = true;
   tick(); tick(); // A press held across re-enable/disable must not trigger Start.
@@ -356,7 +387,7 @@ int main() {
   tap(brain_ui::action);
   assert(displays("IMU not ready") && displays("No IMU"));
   tap(brain_ui::tabs[1]);
-  assert(selection == 8);
+  assert(selection == calibration_selection_start + 1);
   chassis.Gyro.connected = true; imu_ready = false;
   tap(brain_ui::action);
   assert(displays("IMU not ready"));
@@ -385,7 +416,7 @@ int main() {
   tap(brain_ui::previous); tap(brain_ui::previous);
   assert(selection == 0);
   tap(brain_ui::previous);
-  assert(selection == 6);
+  assert(selection == calibration_selection_start - 1);
   tap(brain_ui::next);
   assert(selection == 0);
 
@@ -470,7 +501,82 @@ int main() {
   assert(calibration_active.load() && displays("Port 1:")); // The page reopens fresh afterwards.
   tap(brain_ui::menu);
   assert(!calibration_active.load() && selection == auton_before_lift);
-  std::puts("PASS: touch-only menu/calibration, held presses, bounds, sensors, drift, disabled guard, lift page");
+
+  // Odom waits for driver control to release the chassis and takes a local origin.
+  chassis.drive_setup = TANK_ONE_SIDEWAYS_ROTATION;
+  chassis.Gyro.reading = 173;
+  chassis.sideways = 30;
+  const int auton_before_odom = selection;
+  const int stops_before_odom = chassis.stops;
+  tap(brain_ui::odom_open);
+  assert(selection == odom_page_selection && displays("Odom Test"));
+  assert(displays("Pausing driver control") && calibration_active.load());
+  assert(chassis.stops == stops_before_odom);
+  calibration_driver_paused = true;
+  tick();
+  assert(displays("Ready to hand-push") && displays("0.0 deg"));
+  assert(chassis.stops == stops_before_odom); // The driver already released its brake.
+  const auto arrow = [] {
+    const auto& strokes = Brain.Screen.strokes;
+    return strokes.at(strokes.size() - 3);
+  };
+  const auto initial_arrow = arrow();
+  assert(initial_arrow.x1 == initial_arrow.x2 && initial_arrow.y2 < initial_arrow.y1);
+
+  chassis.sideways += 4;
+  tick();
+  assert(displays("+4.00 in"));
+  assert(std::count(Brain.Screen.lines.begin(), Brain.Screen.lines.end(), "4.00 in") == 1);
+  assert(arrow().x1 > initial_arrow.x1 && arrow().y1 == initial_arrow.y1);
+  tap(brain_ui::action);
+  assert(arrow().x1 == initial_arrow.x1);
+  assert(chassis.Gyro.reading == 173); // The page only changes its displayed reference.
+
+  // A full in-place turn at the configured 7.5-inch offset stays at the origin.
+  for (int quarter = 1; quarter <= 4; ++quarter) {
+    chassis.Gyro.reading += 90;
+    chassis.sideways -= 7.5 * to_rad(90);
+    chassis.left += 8;
+    chassis.right -= 8;
+    tick();
+    assert(std::count(Brain.Screen.lines.begin(), Brain.Screen.lines.end(), "0.00 in") == 1);
+    if (quarter == 1) {
+      assert(displays("90.0 deg"));
+      assert(arrow().x2 > arrow().x1 && arrow().y2 == arrow().y1);
+    }
+  }
+  assert(displays("0.0 deg") && arrow().x2 == initial_arrow.x2 && arrow().y2 == initial_arrow.y2);
+  chassis.R_SidewaysTracker.connected = false;
+  tick();
+  assert(displays("Side wheel missing"));
+  chassis.R_SidewaysTracker.connected = true;
+  chassis.Gyro.connected = false;
+  tick();
+  assert(displays("IMU not ready") && displays("--"));
+  chassis.Gyro.connected = true;
+  chassis.Gyro.reading = std::numeric_limits<double>::quiet_NaN();
+  tick();
+  assert(displays("Waiting for sensors"));
+  chassis.Gyro.reading = 180;
+  tap(brain_ui::menu);
+  assert(selection == auton_before_odom && !calibration_active.load());
+
+  calibration_driver_running = false;
+  motors_on = false;
+  tap(brain_ui::odom_open);
+  assert(displays("Ready to hand-push") && chassis.last_stop == vex::coast);
+  assert(chassis.stops == stops_before_odom + 1);
+  const int frames_before_match = Brain.Screen.frames;
+  disabled = false;
+  tick();
+  assert(!calibration_active.load() && Brain.Screen.frames == frames_before_match);
+  assert(chassis.stops == stops_before_odom + 1);
+  disabled = true;
+  tick();
+  assert(selection == odom_page_selection && displays("0.0 deg"));
+  tap(brain_ui::menu);
+  assert(selection == auton_before_odom && !calibration_active.load());
+  std::puts("PASS: Brain menu, calibration, lift, and odometry test page");
 }
 ''')
     subprocess.run([
@@ -478,6 +584,8 @@ int main() {
         "-I" + str(tmp), "-I" + str(ROOT / "include"), str(tmp / "check.cpp"),
         str(ROOT / "src/calibration.cpp"), str(ROOT / "src/brain_menu.cpp"),
         str(ROOT / "src/brain_ui.cpp"), str(ROOT / "src/lift_page.cpp"),
+        str(ROOT / "src/odom_page.cpp"), str(ROOT / "src/JAR-Template/odom.cpp"),
+        str(ROOT / "src/JAR-Template/util.cpp"),
         "-o", str(tmp / "check"),
     ], check=True)
     subprocess.run([str(tmp / "check")], check=True)

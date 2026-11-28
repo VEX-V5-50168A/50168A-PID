@@ -162,7 +162,7 @@ const char* recorder_take_rumble() {
   return pattern;
 }
 
-void recorder_tick(bool allowed, bool imu_ready, bool driver_input, int intake_pct, double now_ms) {
+bool recorder_tick(bool allowed, bool imu_ready, bool driver_input, int intake_pct, double now_ms) {
   const bool arm = Controller.ButtonA.pressing();
   const bool stop = Controller.ButtonB.pressing();
   const bool send = Controller.ButtonUp.pressing();
@@ -172,10 +172,11 @@ void recorder_tick(bool allowed, bool imu_ready, bool driver_input, int intake_p
   last_arm = arm;
   last_stop = stop;
   last_send = send;
+  bool stopped_drive = false; // Recording armed or finished: this call braked the drive.
 
   if (!allowed) {
     if (logic.state != RecorderLogic::idle || send_row >= 0 || awaiting_pc) recorder_cancel();
-    return;
+    return stopped_drive;
   }
 
   receive_pc_confirmation();
@@ -192,7 +193,7 @@ void recorder_tick(bool allowed, bool imu_ready, bool driver_input, int intake_p
     } else {
       send_some(now_ms);
     }
-    return; // Recording cannot start while a send is running.
+    return stopped_drive; // Recording cannot start while a send is running.
   }
   if (send_press && logic.state == RecorderLogic::idle) {
     if (sample_count == 0) {
@@ -200,7 +201,7 @@ void recorder_tick(bool allowed, bool imu_ready, bool driver_input, int intake_p
     } else {
       start_send(now_ms);
     }
-    return;
+    return stopped_drive;
   }
 
   // B while nothing is counting down, recording or sending: dismiss the recorder message and go back to
@@ -211,7 +212,7 @@ void recorder_tick(bool allowed, bool imu_ready, bool driver_input, int intake_p
     awaiting_pc = false;
     confirm_drop = false;
     set_status("");
-    return;
+    return stopped_drive;
   }
 
   // Refuse to arm when the run could not be measured, and say why.
@@ -236,6 +237,7 @@ void recorder_tick(bool allowed, bool imu_ready, bool driver_input, int intake_p
     case RecorderLogic::arm:
       awaiting_pc = false;
       chassis.drive_stop(brake);
+      stopped_drive = true;
       float_intake.stop(brake);
       dr4b_hold();
       // This spot and direction become (0, 0) and heading 0, exactly as autonomous() sets them.
@@ -280,7 +282,7 @@ void recorder_tick(bool allowed, bool imu_ready, bool driver_input, int intake_p
         rumble = number > 0 ? "-" : "...";
       }
       set_status(text);
-      return;
+      return true; // Braked, and the save above may have paused this loop.
     }
     case RecorderLogic::none:
       break;
@@ -290,9 +292,9 @@ void recorder_tick(bool allowed, bool imu_ready, bool driver_input, int intake_p
     char text[24];
     snprintf(text, sizeof(text), "REC starts in %d", logic.countdown_seconds(now_ms));
     set_status(text);
-    return;
+    return stopped_drive;
   }
-  if (logic.state != RecorderLogic::recording) return;
+  if (logic.state != RecorderLogic::recording) return stopped_drive;
   if (now_ms >= next_sample_ms && sample_count < recorder_capacity) {
     samples[sample_count++] = read_sample(logic.elapsed_ms(now_ms), intake_pct);
     next_sample_ms += recorder_period_ms;
@@ -301,4 +303,5 @@ void recorder_tick(bool allowed, bool imu_ready, bool driver_input, int intake_p
   char text[24];
   snprintf(text, sizeof(text), "REC %.1fs / 15", logic.elapsed_ms(now_ms) / 1000.0);
   set_status(text);
+  return stopped_drive;
 }

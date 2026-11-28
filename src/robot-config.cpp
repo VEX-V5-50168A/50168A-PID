@@ -18,8 +18,8 @@ motor float_intake(PORT9, ratio6_1, true);
 // DR4B lift: two motors, mounted mirrored on the left and right, so their directions are opposite.
 // Both must raise the lift on R1, or they fight each other. Test each one alone first.
 // Power on with the lift fully down.
-motor rotation_bar(PORT1, ratio18_1, false);
-motor rotation_bar2(PORT2, ratio18_1, true);
+motor rotation_bar(PORT1, ratio18_1, true);
+motor rotation_bar2(PORT2, ratio18_1, false);
 motor_group dr4b_motors(rotation_bar, rotation_bar2); // Every lift command goes to both motors.
 
 // DR4B gearing: a 16-tooth gear on each motor drives a 60-tooth gear on the bar, so a motor turns
@@ -41,6 +41,7 @@ const Dr4bSettings dr4b_settings = {
 // Pneumatics: A grabs (X toggle); B moves forward/back (Right=true, Left=false); C flips (Y toggle).
 // Check the valve/tubing direction on the robot to confirm true extends the B mechanism.
 digital_out Grab(Brain.ThreeWirePort.A);
+
 digital_out Rotate(Brain.ThreeWirePort.B);
 digital_out Flippy(Brain.ThreeWirePort.C);
 
@@ -48,16 +49,14 @@ digital_out Flippy(Brain.ThreeWirePort.C);
 const CalibrationConfig calibration_config = {
     3.25, // Drive wheel effective diameter in inches.
     360,  // Raw IMU degrees reported for one physical full turn.
-    2.0   // Forward tracking wheel diameter (inches). Unused while there are no tracking wheels.
+    2.0   // Forward tracking wheel diameter (inches), reserved for a forward tracker.
 };
 
 // Define chassis after the motors so they are initialized before the chassis is constructed.
-// No tracking wheels: field X/Y comes from the drive motor encoders plus the IMU (ZERO_TRACKER_ODOM).
-// Each side is read from the first motor in its group (LF and RF, both 11 W blue motors), so the
-// 5.5 W middle motors, which turn a different number of degrees per wheel turn, never enter the math.
-// Forward travel = (left + right) / 2; heading = IMU. Wheel slip and sideways pushes are not seen.
+// Forward travel uses the average of LF and RF, the first motor in each drive group.
+// The sideways tracking wheel measures lateral travel and the IMU supplies heading.
 Drive chassis(
-    ZERO_TRACKER_ODOM,
+    TANK_ONE_SIDEWAYS_ROTATION,
     motor_group(LF, LM, LB),
     motor_group(RF, RM, RB),
     PORT21, // IMU, not a Rotation Sensor. Keep the robot still during startup calibration.
@@ -68,14 +67,12 @@ Drive chassis(
     // Inactive holonomic motor objects: keep these on unused ports, away from the sensors.
     PORT3, PORT4, PORT5, PORT6,
 
-    // Tracking wheel slots, unused in ZERO_TRACKER_ODOM. To add real tracking wheels later, plug
-    // Rotation Sensors into these ports and change the mode above to TANK_TWO_ROTATION.
     PORT19, // Forward tracker port (unused).
     calibration_config.forward_tracker_diameter,
     0,     // Forward tracker lateral offset in inches (unused).
-    PORT20, // Sideways tracker port (unused).
-    -2.0,   // Sideways tracker diameter in inches; the sign sets its direction (unused).
-    0       // Sideways tracker longitudinal offset in inches (unused).
+    PORT7,  // Sideways V5 Rotation Sensor.
+    -2.0,   // Signed wheel diameter in inches. Verify that travel to the right reads positive.
+    +7.5    // Front/back offset in inches. The wheel is behind the middle axle line.
 );
 
 void vexcodeInit() {

@@ -1,5 +1,6 @@
 #include "vex.h"
 #include "JAR-Template/distance_feedback.h"
+#include <limits>
 
 /**
  * Drive constructor for the chassis.
@@ -60,19 +61,32 @@ int SidewaysTracker_port, float SidewaysTracker_diameter, float SidewaysTracker_
       drive_setup == TANK_TWO_ENCODER || drive_setup == HOLONOMIC_TWO_ENCODER)
       ? new encoder(ThreeWire.Port[to_port(SidewaysTracker_port)]) : nullptr)
 {
-    if (drive_setup == ZERO_TRACKER_ODOM){
-      // Local change: the forward reading is the mean of the left and right drive encoders,
-      // which already lies on the robot's centerline, so no track-width offset is needed.
-      odom.set_physical_distances(0, 0);
-    }
-    if (drive_setup == TANK_ONE_FORWARD_ENCODER || drive_setup == TANK_ONE_FORWARD_ROTATION){
-      odom.set_physical_distances(ForwardTracker_center_distance, 0);
-    } 
-    if (drive_setup == TANK_ONE_SIDEWAYS_ENCODER || drive_setup == TANK_ONE_SIDEWAYS_ROTATION || 
-    drive_setup == TANK_TWO_ENCODER || drive_setup == TANK_TWO_ROTATION ||
-    drive_setup == HOLONOMIC_TWO_ENCODER || drive_setup == HOLONOMIC_TWO_ROTATION){
-      odom.set_physical_distances(ForwardTracker_center_distance, SidewaysTracker_center_distance);
-    }
+  odom = make_odometry();
+}
+
+// Give each odometry session the same wheel geometry as the chassis.
+Odom Drive::make_odometry() const {
+  Odom tracker{};
+  switch (drive_setup) {
+    case ZERO_TRACKER_NO_ODOM:
+    case ZERO_TRACKER_ODOM:
+      break; // Both offsets are zero.
+    case TANK_ONE_SIDEWAYS_ROTATION:
+      tracker.set_physical_distances(0, SidewaysTracker_center_distance); // Drive encoders measure at the center.
+      break;
+    case TANK_ONE_FORWARD_ENCODER:
+    case TANK_ONE_FORWARD_ROTATION:
+      tracker.set_physical_distances(ForwardTracker_center_distance, 0);
+      break;
+    case TANK_ONE_SIDEWAYS_ENCODER:
+    case TANK_TWO_ENCODER:
+    case TANK_TWO_ROTATION:
+    case HOLONOMIC_TWO_ENCODER:
+    case HOLONOMIC_TWO_ROTATION:
+      tracker.set_physical_distances(ForwardTracker_center_distance, SidewaysTracker_center_distance);
+      break;
+  }
+  return tracker;
 }
 
 /**
@@ -221,8 +235,12 @@ void Drive::set_swing_exit_conditions(float swing_settle_error, float swing_sett
  * @return Gyro scale-corrected heading in the range [0, 360).
  */
 
-float Drive::get_absolute_heading(){ 
-  return( reduce_0_to_360( Gyro.rotation()*360.0/gyro_scale ) ); 
+float Drive::get_absolute_heading(){
+  return reduce_0_to_360(get_unwrapped_heading());
+}
+
+float Drive::get_unwrapped_heading(){
+  return Gyro.rotation() * 360.0 / gyro_scale;
 }
 
 /**
@@ -399,12 +417,11 @@ void Drive::right_swing_to_angle(float angle, float swing_max_voltage, float swi
  */
 
 float Drive::get_ForwardTracker_position(){
-  if (drive_setup==ZERO_TRACKER_ODOM){
-    // Local change: left + right drive encoders. Turning in place moves the two sides by equal and
-    // opposite amounts, so the mean is the travel of the robot's center; the IMU supplies heading.
+  if (drive_setup == ZERO_TRACKER_ODOM || drive_setup == TANK_ONE_SIDEWAYS_ROTATION){
+    // Equal and opposite drive encoder changes cancel during an in-place turn.
     return((get_left_position_in() + get_right_position_in()) / 2.0);
   }
-  if (drive_setup == TANK_ONE_SIDEWAYS_ENCODER || drive_setup == TANK_ONE_SIDEWAYS_ROTATION){
+  if (drive_setup == TANK_ONE_SIDEWAYS_ENCODER){
     return(get_right_position_in());
   }
   if (drive_setup==TANK_ONE_FORWARD_ENCODER || drive_setup == TANK_TWO_ENCODER || drive_setup == HOLONOMIC_TWO_ENCODER){
@@ -417,7 +434,7 @@ float Drive::get_ForwardTracker_position(){
 /**
  * Depending on the drive style, gets the tracker's position.
  * 
- * @return The tracker position.
+ * @return The tracker position, or NaN when the single sideways Rotation Sensor is disconnected.
  */
 
 float Drive::get_SidewaysTracker_position(){
@@ -426,6 +443,9 @@ float Drive::get_SidewaysTracker_position(){
   }else if (drive_setup == TANK_TWO_ENCODER || drive_setup == HOLONOMIC_TWO_ENCODER || drive_setup == TANK_ONE_SIDEWAYS_ENCODER){
     return E_SidewaysTracker ? E_SidewaysTracker->position(deg)*SidewaysTracker_in_to_deg_ratio : 0;
   }else{
+    if (drive_setup == TANK_ONE_SIDEWAYS_ROTATION && !R_SidewaysTracker.installed()){
+      return std::numeric_limits<float>::quiet_NaN();
+    }
     return(R_SidewaysTracker.position(deg)*SidewaysTracker_in_to_deg_ratio);
   }
 }

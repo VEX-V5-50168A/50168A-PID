@@ -1,0 +1,89 @@
+#pragma once
+
+#include <cmath>
+#include "anti_tip.h"
+#include "driver_throttle.h"
+
+// The driver-control drive decision for one 10 ms loop, kept free of VEX calls
+// so the hand-offs between its parts can be tested (tests/check_control.py):
+//   1. Hard brake (Left held): forward and turn 0, skips the lift ramp.
+//   2. Otherwise the lift ramp eases the forward command with the lift raised.
+//   3. Anti-tip: takes over forward/back when the robot tips (early catch only
+//      with the lift raised and not braking); afterwards its correction fades
+//      out, unless the hard brake cancels the fade.
+//   4. The lift ramp is re-anchored to an assist correction, to the brake, or
+//      once on the hand-back loop to the fade's (scaled) start, never to the
+//      fade after that (the fade must not become its own target).
+//   5. Pauses and IMU blips clear per-activation state but keep a give-up.
+struct DriveCommand {
+  float forward_pct = 0;
+  float turn_pct = 0;
+  bool assist_active = false;
+  bool assist_started = false; // The assist took over this loop.
+  bool still_moving = false;   // Commanded motion the stick no longer asks for (assist, fade, ramp).
+  bool allow_rpm_sync = false;
+};
+
+class DriveAssist {
+ public:
+  void reset() {
+    anti_tip_.reset_transient();
+    tilt_rate_.reset();
+    ramp_.reset();
+    last_ms_ = -1;
+  }
+
+  // stick_forward_pct / stick_turn_pct: the driver's shaped stick.
+  // tilt_ok: assist armed and IMU usable this loop; tilt_deg: nose up positive.
+  DriveCommand step(float stick_forward_pct, float stick_turn_pct, bool hard_brake,
+                    float lift_fraction, bool tilt_ok, float tilt_deg, double now_ms) {
+    DriveCommand out;
+    const float dt_s = last_ms_ < 0 ? 0.0f : static_cast<float>((now_ms - last_ms_) / 1000.0);
+    last_ms_ = now_ms;
+
+    float forward = stick_forward_pct;
+    float turn = stick_turn_pct;
+    if (hard_brake) {
+      forward = 0;
+      turn = 0;
+    } else {
+      forward = ramp_.update(forward, lift_fraction, dt_s);
+    }
+
+    bool was_active = false;
+    if (tilt_ok && std::isfinite(tilt_deg)) {
+      was_active = anti_tip_.active();
+      const float rate = tilt_rate_.update(tilt_deg, now_ms);
+      float correction = 0;
+      if (anti_tip_.update(tilt_deg, rate, lift_fraction > 0 && !hard_brake, now_ms, correction)) {
+        forward = correction; // The assist owns forward/back; drive straight.
+        turn = 0;
+      } else if (hard_brake) {
+        anti_tip_.cancel_release();
+      } else {
+        forward = anti_tip_.limit_after_release(forward, now_ms);
+      }
+      out.assist_started = anti_tip_.active() && !was_active;
+    } else {
+      anti_tip_.reset_transient();
+      tilt_rate_.reset();
+    }
+
+    const bool handed_back = was_active && !anti_tip_.active();
+    if (anti_tip_.active() || hard_brake || handed_back) ramp_.reset(forward);
+    out.forward_pct = forward;
+    out.turn_pct = turn;
+    out.assist_active = anti_tip_.active();
+    const bool releasing = anti_tip_.releasing();
+    out.still_moving = out.assist_active || releasing || std::fabs(ramp_.output()) > 0.5f;
+    // Brake, tip recovery and its fade own the output; keep the lift ramp's stop/reversal unmodified.
+    out.allow_rpm_sync = !hard_brake && !out.assist_active && !releasing && forward * stick_forward_pct > 0;
+    return out;
+  }
+
+ private:
+  AntiTip anti_tip_;
+  TiltRate tilt_rate_;
+  LiftRamp ramp_;
+  double last_ms_ = -1;
+};

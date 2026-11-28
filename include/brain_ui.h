@@ -26,6 +26,7 @@ constexpr Rect reset{128, 188, 112, 44};
 constexpr Rect action{248, 188, 224, 44};
 constexpr Rect fewer_turns{248, 144, 108, 36};
 constexpr Rect more_turns{364, 144, 108, 36};
+constexpr Rect odom_open{336, 8, 136, 46};
 constexpr Rect lift_open{336, 84, 136, 52}; // Main menu: open the DR4B lift page.
 constexpr Rect lift_down{128, 188, 168, 44};
 constexpr Rect lift_up{304, 188, 168, 44};

@@ -1,8 +1,9 @@
 #pragma once
 
 constexpr int calibration_selection_start = 4;
-// The DR4B lift page follows the three calibration pages. Like them, it runs no auton route.
+// Diagnostic pages follow the three calibration pages.
 constexpr int lift_page_selection = calibration_selection_start + 3;
+constexpr int odom_page_selection = lift_page_selection + 1;
 
 // Allow setup while disabled, or in standalone driver mode without field control.
 // Practice autonomous and enabled matches must not be interrupted by the menu.

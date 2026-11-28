@@ -3,7 +3,10 @@
 #include "brain_ui.h"
 #include "calibration.h"
 #include "lift_page.h"
+#include "odom_page.h"
 #include "recorder.h"
+
+extern bool anti_tip_armed; // main.cpp: anti-tip on and startup tilt was level.
 
 namespace {
 const char* const auton_names[] = {
@@ -25,8 +28,10 @@ void draw_menu(int selection, bool imu_ready) {
   Brain.Screen.printAt(10, 28, "50168A / Split Arcade");
   Brain.Screen.printAt(10, 62, "%d / %d  %s", selection + 1,
                        calibration_selection_start, auton_names[selection]);
-  Brain.Screen.printAt(10, 94, true, "IMU: %s", imu_ready ? "ready" : "not ready");
-  Brain.Screen.printAt(10, 122, "Heading: %.1f deg", chassis.get_absolute_heading());
+  Brain.Screen.printAt(10, 94, true, "IMU: %s  Tip assist: %s", imu_ready ? "ready" : "not ready",
+      anti_tip_armed ? "ON" : "OFF");
+  Brain.Screen.printAt(10, 122, "Hdg %.1f  P %+.1f R %+.1f", chassis.get_absolute_heading(),
+      chassis.Gyro.pitch(), chassis.Gyro.roll());
   Brain.Screen.setFont(vex::fontType::mono15);
   Brain.Screen.printAt(10, 144, "F/T:%+4ld/%+4ld  RPM LF/RF:%5.0f/%5.0f",
       static_cast<long>(Controller.Axis3.value()), static_cast<long>(Controller.Axis1.value()),
@@ -54,6 +59,7 @@ void draw_menu(int selection, bool imu_ready) {
   brain_ui::button(brain_ui::calibrate, "Calibrate", true, true);
   brain_ui::button(brain_ui::next, "Next >");
   brain_ui::button(brain_ui::lift_open, "DR4B Lift");
+  brain_ui::button(brain_ui::odom_open, "Odom Test");
   Brain.Screen.render();
 }
 } // namespace
@@ -74,7 +80,13 @@ int brain_menu_tick(int selection, bool allowed, bool imu_ready, bool motors_ena
   if (!allowed) {
     calibration_tick(-1, false, imu_ready);
     lift_page_tick(false, motors_enabled, {}, false, -1, -1);
+    odom_page_tick(false, imu_ready);
     return selection;
+  }
+  if (selection == odom_page_selection) {
+    if (odom_page_tick(true, imu_ready, touch)) return selection;
+    draw_menu(state.last_auton, imu_ready);
+    return state.last_auton;
   }
   if (selection == lift_page_selection) {
     // Touch-only page: controller and switch shortcuts are ignored while it owns the lift.
@@ -105,6 +117,9 @@ int brain_menu_tick(int selection, bool allowed, bool imu_ready, bool motors_ena
       lift_page_tick(true, motors_enabled, {}, touching,
                      Brain.Screen.xPosition(), Brain.Screen.yPosition());
       return selection;
+    } else if (touch.hits(brain_ui::odom_open)) {
+      odom_page_tick(true, imu_ready);
+      return odom_page_selection;
     } else if (touch.hits(brain_ui::previous)) {
       selection = (selection + calibration_selection_start - 1) % calibration_selection_start;
     } else if (touch.hits(brain_ui::next)) {

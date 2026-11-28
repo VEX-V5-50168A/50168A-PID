@@ -87,6 +87,7 @@ public:
   void drive_with_voltage(float leftVoltage, float rightVoltage);
 
   float get_absolute_heading();
+  float get_unwrapped_heading();
 
   float get_left_position_in();
 
@@ -118,6 +119,7 @@ public:
   void right_swing_to_angle(float angle, float swing_max_voltage, float swing_settle_error, float swing_settle_time, float swing_timeout, float swing_kp, float swing_ki, float swing_kd, float swing_starti);
   
   Odom odom;
+  Odom make_odometry() const;
   float get_ForwardTracker_position();
   float get_SidewaysTracker_position();
   void set_coordinates(float X_position, float Y_position, float orientation_deg);

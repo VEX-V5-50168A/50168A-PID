@@ -289,6 +289,56 @@ int main() {
   assert(chassis.get_SidewaysTracker_position() == 0);
   assert(chassis.R_ForwardTracker.reads == 0);
 
+  // A single sideways tracker combines its signed readings with the center
+  // travel from both drive sides and uses only the sideways wheel's offset.
+  Drive single_sideways(TANK_ONE_SIDEWAYS_ROTATION, motor_group(), motor_group(), PORT21,
+                        360.f / M_PI, 1, 360, 2, 3, 4, 5,
+                        PORT19, 2, 4, PORT20, -360.f / M_PI, 3);
+  const auto sample_single_sideways = [&single_sideways] {
+    single_sideways.odom.update_position(single_sideways.get_ForwardTracker_position(),
+                                        single_sideways.get_SidewaysTracker_position(),
+                                        single_sideways.get_absolute_heading());
+  };
+  const auto expect_single_sideways = [&single_sideways](float x, float y) {
+    assert(std::hypot(single_sideways.get_X_position() - x, single_sideways.get_Y_position() - y) < .001f);
+  };
+  single_sideways.DriveL.reading = 100;
+  single_sideways.DriveR.reading = 200;
+  single_sideways.R_SidewaysTracker.reading = 50;
+  single_sideways.set_coordinates(0, 0, 0);
+  single_sideways.DriveL.reading += 4;
+  single_sideways.DriveR.reading += 8;
+  sample_single_sideways();
+  expect_single_sideways(0, 6);
+  single_sideways.R_SidewaysTracker.reading -= 3;
+  sample_single_sideways();
+  expect_single_sideways(3, 6);
+  single_sideways.DriveL.reading += 7;
+  single_sideways.DriveR.reading -= 7;
+  single_sideways.Gyro.reading = 90;
+  single_sideways.R_SidewaysTracker.reading += 3 * to_rad(90);
+  sample_single_sideways();
+  expect_single_sideways(3, 6);
+  assert(single_sideways.R_ForwardTracker.reads == 0);
+
+  // A disconnect contributes no lateral motion, even during a turn. After
+  // reconnecting, the first reading is a fresh baseline.
+  single_sideways.R_SidewaysTracker.connected = false;
+  single_sideways.Gyro.reading = 180;
+  sample_single_sideways();
+  expect_single_sideways(3, 6);
+  single_sideways.DriveL.reading += 5;
+  single_sideways.DriveR.reading += 5;
+  sample_single_sideways();
+  expect_single_sideways(3, 1);
+  single_sideways.R_SidewaysTracker.connected = true;
+  single_sideways.R_SidewaysTracker.reading = 0;
+  sample_single_sideways();
+  expect_single_sideways(3, 1);
+  single_sideways.R_SidewaysTracker.reading -= 2;
+  sample_single_sideways();
+  expect_single_sideways(1, 1);
+
   // In-place clockwise turning with a right-offset tracker is zero translation.
   // Keep requested travel at 10 inches; a false translation would alter output.
   reset(TANK_ONE_FORWARD_ROTATION);
@@ -302,7 +352,7 @@ int main() {
   };
   chassis.drive_distance(10, 0);
   assert(ticks == 11); // Time out while still reporting zero forward travel.
-  std::puts("PASS: two centered 2-inch trackers, sensor direction and conditional ADI encoder configuration; split-stick Arcade; drive_distance slip/fallback/reconnect/turn offset");
+  std::puts("PASS: two centered trackers, single sideways odom, conditional ADI encoders, split-stick Arcade, and drive_distance feedback");
 }
 ''')
     subprocess.run([

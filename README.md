@@ -3,17 +3,17 @@
 This project migrates your High Stakes code to JAR-Template **v1.2.0**, with English comments.
 It is a separate copy; the original project in Downloads is unchanged.
 
-**Configured setup: six drive motors, an IMU on PORT21, no tracking wheels, and a two-motor DR4B lift on PORT10 / PORT1.**
-The drive motor encoders (LF and RF) measure travel, the IMU measures heading, and PID controls the motors. X/Y tracking starts at the autonomous entry.
+**The chassis uses six drive motors, an IMU on PORT21, and one sideways tracking wheel on PORT7.**
+X/Y tracking starts at the autonomous entry.
 A driver run can be recorded and turned into auton code: see [Recording a driver run](#recording-a-driver-run).
-The default selection is `Override (empty)`. Its autonomous routine is ready for you to write.
+The Brain defaults to `Override R`.
 
 ## Where to start
 
 | File | What to edit |
 | --- | --- |
 | `src/robot-config.cpp` | Motor ports, reversal, wheel diameter, gear ratio, IMU, tracking wheel, and DR4B settings |
-| `src/autons.cpp` | Tune PID in `default_constants()`; write the new route in `override_auton()` |
+| `src/autons.cpp` | Define autonomous routes and tune PID in `default_constants()` |
 | `src/main.cpp` | Competition flow, startup calibration, auton selection, and driver controls |
 | `src/dr4b.cpp` / `include/dr4b.h` | DR4B lift driver control, limits, and auton moves |
 | `src/lift_page.cpp` | Brain touchscreen page for moving the DR4B by hand |
@@ -34,7 +34,7 @@ overwrites the lift command every loop, so the lift does not move (and the drive
 | Left front / middle / rear | 14 / 13 / 12 | Front/rear blue 600 RPM. Middle 200 RPM (`ratio18_1`). All three reversed based on the observed wheel directions |
 | Right front / middle / rear | 16 / 15 / 11 | Front/rear blue 600 RPM. Middle 200 RPM (`ratio18_1`). All three non-reversed |
 | IMU | 21 | Keep still during startup calibration; the controller rumbles twice when ready |
-| Tracking wheels | none (19 / 20 reserved) | Not installed. Position uses the drive encoders; see below for adding wheels later |
+| Sideways tracking wheel | 7 (19 reserved for forward) | V5 Rotation Sensor. Calibrate the signed diameter and front/back offset |
 | rotation_bar / rotation_bar2 (DR4B lift) | 10 / 1 | Green 200 RPM cartridges, mounted mirrored, so rotation_bar2 is reversed. Replaces the old conveyor |
 | float_intake | 18 | Old intake, green 200 RPM cartridge |
 | Grab / Rotate / Flippy pneumatics | Three-wire A / B / C | Clamp, forward/back, and claw flip |
@@ -61,14 +61,16 @@ For an SDK installed elsewhere, set `VEX_SDK_PATH` to the SDK root directory con
 
 ## Write your first new auton
 
-Add commands to `override_auton()` in `src/autons.cpp`. A commented example is already included.
+Define a new route function in `src/autons.cpp`. The competition entry in `src/main.cpp` already sets
+the starting pose to `(0, 0, 0)`. With that origin, +X is right from the start, +Y is forward, and
+90 degrees is clockwise from the starting direction. Waypoints are in inches from the same origin.
 
 ```cpp
-chassis.drive_distance(24, 0); // Drive forward 24 inches, holding the starting heading of 0 degrees.
-chassis.drive_stop(hold);     // Stop explicitly after settling or timing out.
-chassis.turn_to_angle(90);    // Turn to 90 degrees clockwise from the starting heading.
+chassis.drive_to_point(12, 24); // Waypoint 12 inches right and 24 inches ahead of the start.
 chassis.drive_stop(hold);
-chassis.drive_distance(12, 90);
+chassis.turn_to_angle(90);     // Align the chassis before the short approach.
+chassis.drive_stop(hold);
+chassis.drive_distance(-4, 90); // Back up four inches while holding 90 degrees.
 chassis.drive_stop(hold);
 ```
 
@@ -77,9 +79,12 @@ chassis.drive_stop(hold);
 - v1.2.0 motion functions support chaining and **do not automatically stop the motors when they return**. Call `drive_stop()` before pausing or operating a mechanism at rest.
 - A motion can also return because it timed out. Reaching the next line of code does not prove the robot reached its target.
 - `drive_distance(distance)` holds the current measured heading; `drive_distance(distance, angle)` uses an explicit target heading.
-- With odometry disabled, use `drive_distance()` and `turn_to_angle()`. Coordinate-based motions require odometry.
+- `drive_to_point(x, y)` steers toward a waypoint using the estimated position. `drive_to_pose(x, y, angle)`
+  also takes an approach heading.
 
-The `Override (empty)` selection calls this routine. Rename that entry in `src/brain_menu.cpp` after adding a route.
+For a new selectable route, declare the function in `include/autons.h`. Add its label to `src/brain_menu.cpp`
+and its case at the same index in `src/main.cpp`. Set `calibration_selection_start` in `include/brain_menu.h`
+to the new number of routes.
 While disabled or running standalone (without field control or a competition switch), tap **Prev / Next**
 on the Brain to select an auton, or **Calibrate** to open calibration directly.
 Controller X/Y are optional next/previous menu shortcuts while disabled; calibration itself needs no controller.
@@ -98,20 +103,17 @@ The six legacy High Stakes routines marked `HS` remain migration references and 
   `N` reports how many motor objects are actually present in each drive group; the intended count is `3/3`.
   This exposes all six motors, including the middle motors, for comparing direction, load and thermal limits.
 - Driver arcade keeps a 5% deadband. Throttle in `include/driver_throttle.h`
-  rises continuously to 18% output at 15% stick, then to 100% at full stick,
+  rises continuously to 20% output at 15% stick, then to 100% at full stick,
   giving small inputs more voltage to overcome drivetrain friction.
-  Acceleration is limited to 250 output percentage points/second (0–100% in
-  about 0.4 s); reducing throttle or releasing the stick reduces output immediately.
-  Reversing first zeros the throttle, then ramps up in the opposite direction.
-  Calibration and recording countdowns reset the ramp; delayed loops are capped
-  at 20 ms of ramp progress. Turning retains `turn_curve = 0.70` in `main.cpp`.
+  Normal manual driving applies this response immediately, with no time-based startup ramp.
+  Reversing also applies the new stick command immediately. Turning uses `turn_curve` in `main.cpp`.
   Full stick keeps full output. Forward/reverse and left/right are symmetric.
   Combined throttle/turn is scaled together to keep both sides within +/-12 V
   without clipping away their steering ratio. Auton PID keeps its existing output behavior.
 - X toggles the clamp on three-wire A. Holding X toggles only once.
 - Y toggles the claw flip on three-wire C. Holding Y toggles only once.
-- Right moves the claw forward and Left moves it back on three-wire B. Releasing both or pressing both
-  keeps the last state. Right writes true and Left writes false; confirm the valve/tubing direction
+- Right moves the claw forward on three-wire B (writes true). Left no longer retracts it: Left is now the
+  hard brake (see "Anti-tip driver assist"). Confirm the valve/tubing direction
   on the robot. Up/Down no longer operate pneumatics; the old Up quick turn remains removed.
 - Hold R1 to raise the DR4B and L1 to lower it. Releasing (or pressing both) brakes at the current height.
 - Double-click R1 to send the DR4B all the way up, or L1 all the way down.
@@ -205,21 +207,37 @@ Targets are kept between 0 and `top_deg`. The lift holds its height after each m
 `dr4b_move_to(0)` goes to the current 0 without re-zeroing; re-zeroing happens in driver control.
 The old conveyor commands were removed from the six legacy High Stakes routes; their waits are unchanged.
 
-## Odometry without tracking wheels
+## Odometry with one sideways tracking wheel
 
-The robot has no tracking wheels, so `src/robot-config.cpp` selects `ZERO_TRACKER_ODOM`:
+`src/robot-config.cpp` selects `TANK_ONE_SIDEWAYS_ROTATION`.
 
-- Each drive side is read from the first motor in its group: **LF** (left) and **RF** (right), both 11 W motors.
-  The 5.5 W middle motors turn a different number of degrees per wheel turn and are not used for measuring.
-- Side travel in inches = motor degrees / 360 x 0.75 (gear ratio) x pi x 3.25 (wheel diameter).
-- Forward travel of the robot's center = (left + right) / 2. Turning in place moves the two sides by equal
-  and opposite amounts, so it adds no travel.
-- Heading comes from the IMU. X/Y is built up from forward travel and heading every 5 ms.
+- Forward travel is the mean of the **LF** and **RF** motor encoder readings converted to inches.
+  Equal and opposite encoder changes cancel during an in-place turn.
+- The PORT7 tracking wheel measures sideways travel. The IMU measures heading.
+  Odometry combines these readings every 5 ms and compensates for the wheel's front/back offset during turns.
+- During a sensor gap, odometry uses the drive encoders and IMU. The first valid sideways reading
+  after reconnecting establishes a fresh baseline.
 
-What this cannot see: wheel slip (hard acceleration, pushing against something) and the robot being pushed
-sideways. Accelerate smoothly and avoid hits for the best repeatability. Two numbers set the accuracy and are
-worth measuring with **Calibrate** on the Brain: the effective wheel diameter (**Distance**) and the IMU scale.
-`drive_to_point(x, y)`, `turn_to_point(x, y)` and `drive_to_pose(x, y, angle)` can be used with this setup.
+The sideways wheel uses a signed diameter of `-2.0` inches and a rear offset of `+7.5` inches.
+With heading at zero, push the chassis to its right and confirm that X increases. Change the diameter sign if it
+decreases. Set the offset to the wheel's front/back distance from the center of rotation, positive behind
+the center and negative ahead.
+
+Drive-wheel slip still affects the forward estimate. Use **Calibrate** on the Brain to check the drive
+wheel diameter and IMU scale.
+
+### Test odometry on the Brain
+
+Tap **Odom Test** on the Brain home menu while disabled or in standalone driver mode. Wait for
+**Ready to hand-push**. The page releases the drive brakes and shows a top-down robot marker, its IMU
+heading, X/Y in inches, and the straight-line distance **From zero**. **Zero Pose** uses the present
+position and heading as the test origin.
+
+1. Tap **Zero Pose**, then push the robot directly right. X should increase while Y and heading stay
+   near zero.
+2. Tap **Zero Pose** again, turn the robot in place through 360 degrees, and compare **From zero**
+   with the start.
+3. Tap **Menu** to return to the selected auton and resume standalone driver control.
 
 ## Recording a driver run
 
@@ -279,16 +297,15 @@ memory until you send it over the USB cable.
      partway (competition control connected, calibration, mode change) is discarded and cannot be sent.
      The project's VEX interactive terminal is disabled so the background receiver can own the USB user
      port. Enable `vexrobotics.vexcode.General.EnableUserTerminal` again when returning to VEX terminal debugging.
-5. Turn the file into code:
+5. Preview the generated route code.
 
    ```sh
-   python3 tools/rec_to_auton.py recordings/rec_001.csv --install
+   python3 tools/rec_to_auton.py recordings/rec_001.csv --name recorded_auton
    ```
 
-   It generates the route and writes it into `override_auton()` in `src/autons.cpp`, which is entry 1
-   (`Override`). Each later install replaces that function with the selected recording. Build, upload,
-   place the robot on the same starting spot, and run `Override`.
-   Omit `--install` to print the generated code for review.
+   Copy the reviewed function into `src/autons.cpp` and register it as a new route. Build, upload, and
+   place the robot on the same starting spot before running it. The optional `--install` flag replaces
+   the existing function named by `--name`.
 6. To see the run before replaying it, draw it:
 
    ```sh
@@ -310,12 +327,10 @@ The generated code is a draft: expect to adjust points, waits and exit condition
 **This has not been run on the physical robot yet**, including the USB send: the receive script was only tested
 against a simulated serial port.
 
-## If you add tracking wheels later
+## If you add a forward tracking wheel later
 
-The rest of this section describes the `TANK_TWO_ROTATION` setup, which is **not active**. To use it, install two
-**freely rolling wheels independent of the drive motors** with Rotation Sensors: PORT19 measures forward/backward travel;
-PORT20 measures sideways travel. Then change `ZERO_TRACKER_ODOM` to `TANK_TWO_ROTATION` in `src/robot-config.cpp`.
-Driver control remains left stick forward/backward, right stick turning.
+For `TANK_TWO_ROTATION`, install a freely rolling forward wheel with its own Rotation Sensor on PORT19.
+Keep the sideways Rotation Sensor on PORT7 and select `TANK_TWO_ROTATION` in `src/robot-config.cpp`.
 
 Both physical wheels are 2 inches in diameter. The forward signed diameter starts at `+2`; the sideways signed diameter starts at `-2`
 from the reported shaft directions. The sign reverses the converted distance, not the physical wheel size. Clockwise/counterclockwise
@@ -323,8 +338,7 @@ descriptions depend on the viewing side, so verify readings before running a rou
 
 1. Push forward by hand: the converted forward reading must increase. If it decreases, negate `calibration_config.forward_tracker_diameter`.
 2. Push right by hand: the converted sideways reading must increase. If it decreases, change the sideways diameter in the Drive constructor from `-2` to `+2`.
-3. Both offsets start at zero based on the reported center mounting. The forward offset is the wheel's left/right distance from the rotation center;
-   the sideways offset is its front/back distance. Zero is correct only when each wheel's measurement axis passes through that center.
+3. Measure the forward wheel's left/right offset from the rotation center. Use the sideways wheel's front/back offset from the same center.
    Rotate in place and check that estimated X/Y stays near the same position; measure and update offsets if it does not.
 4. After downloading the sensor configuration, while disabled or running standalone, tap **Calibrate**, then **Distance** on the Brain.
    Measure a straight 48-inch path using the same fixed point on the chassis at both ends. Tap **Start** at the start,
@@ -352,9 +366,9 @@ Coordinate-based motions continue to use the background tracked position; this f
 These readings provide live distance feedback, not automatic wheel-diameter calibration: measured ground distance
 is still needed to establish the scale. An installed sensor cannot detect that its wheel has lifted off the floor.
 
-Three-wire encoders are created only in the corresponding encoder tracking modes.
-The current `ZERO_TRACKER_ODOM` configuration creates none, leaving three-wire ports available for
-pneumatics on A/B/C. In encoder modes, reserve each configured encoder's two-port pair exclusively for it.
+Three-wire encoders are created only in the corresponding encoder tracking modes. The current configuration
+uses a smart port for the tracking wheel and leaves three-wire A/B/C available for the pneumatics.
+In encoder modes, reserve each configured encoder's two-port pair exclusively for it.
 
 ## Migration changes
 
@@ -456,5 +470,24 @@ Generated routes remain approximations: speed, total duration, curved paths and 
 
 ### Autonomous menu routing
 
-The Brain menu selects exactly one routine: `Override R`, `Override L`, `Override R RED`, or `Override L RED`, in that order (indices 0–3). Default is `Override R`. Calibration and lift pages follow these four entries and do not run a route.
+The Brain menu selects exactly one routine: `Override R`, `Override L`, `Override R RED`, or `Override L RED`, in that order (indices 0–3). Default is `Override R`. Return from the calibration, lift, or odometry test page to the menu before running the selected route.
 
+### Anti-tip driver assist
+
+On in driver control once the IMU has calibrated with the robot roughly level (no Brain button); the Brain home menu shows `Tip assist: ON/OFF`. Autonomous is unaffected.
+
+- When front/back tilt passes 10 degrees, the assist takes over forward/back drive (turning is zeroed) and drives toward the side the robot is falling: nose lifting -> drive backward, nose dropping -> drive forward. Correction starts at 60% and adds 5% per extra degree, up to 100%.
+- Early catch, lift raised only (above 40 degrees of bar): it also watches how fast the tilt is changing and acts on the predicted tilt 0.15 s ahead, so a robot that is 5+ degrees over and falling fast is caught before it reaches 10 degrees (it must hold for two loops in a row). With the lift low, or while the hard brake is held, only a real 10-degree tilt triggers it, so normal rocking when starting, stopping or reversing is never fought.
+- It hands back once the predicted tilt is under 4 degrees. Over the next 0.4 s the drive blends from the last correction to the driver's command, so the correction fades out instead of hard-braking (which would pitch the robot again); a very short correction gets a proportionally shorter fade.
+- If the tilt has not recovered after 1.2 s (ramp, platform, bad baseline, loose IMU) it gives up and stays off until the robot is level again, unless the real tilt then gets 5 degrees worse for two loops in a row (a real fall), which re-arms it. A single jolt does not.
+- One activation pushes in one direction only: if the tilt crosses to the other side while correcting, it hands back instead of reversing.
+- The whole per-loop drive decision (hard brake, lift ramp, anti-tip, fade-out) lives in `include/drive_assist.h` and is covered by `tests/check_control.py`.
+- Tilt is measured from how the robot sat during startup IMU calibration, so start level and still. If the robot was tilted more than 5 degrees at calibration, the assist stays OFF for that run (restart level to arm it).
+- While the assist is correcting or the robot is still ramping to a stop, a recording cannot be armed. When a recording is armed or finishes (the recorder brakes the drive and may pause to save), the lift ramp restarts from 0, so the robot never resumes a stale speed on its own.
+- Lift raised = gentle start and stop: with the lift up, the forward speed ramps instead of jumping. At the top of the lift, 0 -> full takes 0.5 s and full -> stop takes 0.6 s, scaling down to instant at 40 degrees of lift and below. Reversing slows to zero first. Tune `lift_ramp` in `include/driver_throttle.h` (`slowest_start_s = 0` turns the start ramp off).
+- Hold **Left** for a hard brake (`brake`) at any lift height, skipping the ramps. Controller line 1 shows `BRAKE LEFT` when the hard brake is applied. A short rumble confirms both front motor speeds are below 10 RPM. Only a real 10-degree tip still lets the assist take over while braking.
+- Controller line 1 also shows `BRAKE IDLE` for a normal stop, `BRAKE REC` for a recorder stop, `TIP ASSIST` during a tip correction, `DRIVE` while driving, or `COAST` during calibration. The same line shows lift angle in degrees and motor temperature in Celsius.
+- Controller line 3 reads e.g. `ON x1 P+3 R-14`: whether the assist is armed, how many times it has fired, and the largest pitch and roll change (degrees) since driver control started. The IMU faces the right drivetrain, so front/back tilt is `R` (nose up +) and side lean is `P`. The controller gives one long rumble each time it fires. After a tip: a large `R` with `x0` means the assist did not react; `OFF` means it disarmed at startup (not level, or IMU not ready).
+- Sideways tipping cannot be corrected by a tank drive.
+
+Before driving, check the IMU axis and sign while disabled: lift the front by hand and watch `P` (pitch) and `R` (roll) on the Brain home menu. In `src/main.cpp`, set `tip_use_pitch` to the axis that changes, and set `tip_tilt_sign = -1` if it goes negative when the front lifts. `anti_tip_on = false` removes the assist. Thresholds and strength are at the top of `include/anti_tip.h`. Not yet validated on hardware.

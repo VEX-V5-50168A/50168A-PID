@@ -1,4 +1,5 @@
 #include "vex.h"
+#include <cmath>
 
 /**
  * Setter method for tracker center distances.
@@ -28,7 +29,7 @@ void Odom::set_physical_distances(float ForwardTracker_center_distance, float Si
  * @param Y_position Field-centric y position of the robot.
  * @param orientation_deg Field-centered, clockwise-positive, orientation.
  * @param ForwardTracker_position Current position of the sensor in inches.
- * @param SidewaysTracker_position Current position of the sensor in inches.
+ * @param SidewaysTracker_position Current position in inches, or NaN if unavailable.
  */
 
 void Odom::set_position(float X_position, float Y_position, float orientation_deg, float ForwardTracker_position, float SidewaysTracker_position){
@@ -47,7 +48,7 @@ void Odom::set_position(float X_position, float Y_position, float orientation_de
  * X_position. This function needs to be run at 200Hz or so for best results.
  * 
  * @param ForwardTracker_position Current position of the sensor in inches.
- * @param SidewaysTracker_position Current position of the sensor in inches.
+ * @param SidewaysTracker_position Current position in inches, or NaN if unavailable.
  * @param orientation_deg Field-centered, clockwise-positive, orientation.
  */
 
@@ -71,6 +72,11 @@ void Odom::update_position(float ForwardTracker_position, float SidewaysTracker_
   } else {
     local_X_position = (2*sin(orientation_delta_rad/2))*((Sideways_delta/orientation_delta_rad)+SidewaysTracker_center_distance); 
     local_Y_position = (2*sin(orientation_delta_rad/2))*((Forward_delta/orientation_delta_rad)+ForwardTracker_center_distance);
+  }
+  // Use forward-only odometry during a gap. The next valid sideways sample
+  // becomes the new baseline, so reconnecting cannot introduce a position jump.
+  if (!std::isfinite(Sideways_delta)) {
+    local_X_position = 0;
   }
 
   float local_polar_angle;
