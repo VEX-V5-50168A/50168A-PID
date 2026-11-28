@@ -17,6 +17,7 @@ bool imu_ready = false;
 bool anti_tip_armed = false; // Shown on the Brain menu.
 
 namespace {
+std::atomic<uint32_t> camera_session{0};
 constexpr float turn_curve = 0.6f;
 constexpr int intake_forward_speed_pct = 86;
 constexpr int intake_l2_full_speed_pct = 100; // Same direction as R2, full speed.
@@ -79,10 +80,10 @@ struct ControllerFeedback {
   char shown_recorder_status[24] = "";
   bool last_row_was_recorder = false;
 
-  void print_drive_status(const char* drive_status, pin_aim::GripOffset grip) {
+  void print_drive_status(const char* drive_status, pin_aim::AimReadout aim) {
     char row[32];
-    if (grip.visible) {
-      snprintf(row, sizeof(row), "%s %+d,%+d", drive_status, grip.x, grip.y);
+    if (aim.piece) {
+      snprintf(row, sizeof(row), "%s %s %+d", drive_status, aim.piece, aim.x_error);
     } else {
       snprintf(row, sizeof(row), "%s %ldd %ldC", drive_status,
           lround(dr4b_angle()), lround(dr4b_temperature()));
@@ -95,13 +96,13 @@ struct ControllerFeedback {
   }
 
   void update(double now_ms, const TipReadout& tip, const char* drive_status,
-              pin_aim::GripOffset grip = {}) {
+              pin_aim::AimReadout aim = {}) {
     if (top_alert.update(dr4b_angle(), dr4b_settings)) top_rumble_pending = true;
     if (now_ms - last_message_ms < 60) return;
 
     // Report a drive state change at the next controller update, ahead of periodic text.
     if (strcmp(shown_drive_status, drive_status) != 0) {
-      print_drive_status(drive_status, grip);
+      print_drive_status(drive_status, aim);
       next_screen_ms = now_ms + 100;
     } else if (top_rumble_pending) {
       Controller.rumble(".");
@@ -133,7 +134,7 @@ struct ControllerFeedback {
         last_row_was_recorder = false;
         next_row_is_tip = false;
       } else {
-        print_drive_status(drive_status, grip);
+        print_drive_status(drive_status, aim);
       }
       next_screen_ms = now_ms + 100;
     }
@@ -171,6 +172,7 @@ void pre_auton() {
 }
 
 void autonomous() {
+  camera_session.store(0);
   if (current_auton_selection.load() >= calibration_selection_start) {
     stop_robot(brake);
     Brain.Screen.clearScreen();
@@ -201,7 +203,7 @@ void autonomous() {
 }
 
 void usercontrol() {
-
+  camera_session.store(0);
   bool grab_was_pressed = Controller.ButtonX.pressing();
   bool flippy_was_pressed = Controller.ButtonY.pressing();
   timer driver_timer;
@@ -228,7 +230,18 @@ void usercontrol() {
     const bool up_down = Controller.ButtonUp.pressing();
     const bool match_connected = Competition.isCompetitionSwitch() || Competition.isFieldControl();
     const bool can_send = !match_connected && recorder_can_send();
-    const auto up_action = up_button.update(up_down, !calibrating && !counting_down, can_send, timer::system());
+    const bool grab_pressed = Controller.ButtonX.pressing();
+    const bool hard_brake = !counting_down && Controller.ButtonLeft.pressing();
+    const bool driver_enabled = Controller.installed() && !Competition.isAutonomous() &&
+                                (!match_connected || Competition.isEnabled());
+    const uint32_t now_ms = timer::system();
+    const auto up_action = up_button.update(up_down, driver_enabled && !calibrating && !counting_down &&
+                                           !grab_pressed && !hard_brake, can_send, now_ms);
+    const float stick_turn = joystick_curve(Controller.Axis1.value(), turn_curve);
+    uint32_t session = camera_session.load();
+    if (up_action != pin_aim::UpAction::aim || stick_turn != 0) session = 0;
+    else if (!session) session = now_ms ? now_ms : UINT32_MAX;
+    camera_session.store(session);
     if (calibrating) {
       drive_holding = false;
       drive_assist.reset();
@@ -262,11 +275,8 @@ void usercontrol() {
     const double loop_started_ms = driver_timer.time(msec);
 
 
-    const bool grab_pressed = Controller.ButtonX.pressing();
     const bool flippy_pressed = Controller.ButtonY.pressing();
     const bool extend_pressed = Controller.ButtonRight.pressing();
-    // Left (formerly Rotate retract, no longer used): hold for a hard brake.
-    const bool hard_brake = !counting_down && Controller.ButtonLeft.pressing();
     if (!counting_down && grab_pressed && !grab_was_pressed) {
       Grab.set(!Grab.value());
     }
@@ -287,7 +297,7 @@ void usercontrol() {
 
     int intake_pct = 0;
     bool hard_braking = false;
-    pin_aim::GripOffset grip{};
+    pin_aim::AimReadout aim{};
     const char* drive_status = "BRAKE REC"; // The recorder holds the brake during countdown.
     if (!counting_down) {
       if (Controller.ButtonDown.pressing()) {
@@ -311,8 +321,7 @@ void usercontrol() {
         tip_readout.pitch.add(tilt_wrap180(static_cast<float>(chassis.Gyro.pitch()) - pitch_at_start));
         tip_readout.roll.add(tilt_wrap180(static_cast<float>(chassis.Gyro.roll()) - roll_at_start));
       }
-      const float stick_turn = joystick_curve(Controller.Axis1.value(), turn_curve);
-      const auto steer = pin_aim::steering(up_action, up_button.pressed_ms(), stick_turn, hard_brake);
+      const auto steer = pin_aim::steering(up_action, session, stick_turn, hard_brake);
       const DriveCommand drive = drive_assist.step(
           DriverThrottle::target(Controller.Axis3.value()), steer.turn_pct, hard_brake,
           lift_ramp_fraction(static_cast<float>(dr4b_angle()), lift_top_deg),
@@ -344,8 +353,14 @@ void usercontrol() {
       }
       if (steer.status && !drive.assist_active) {
         drive_status = steer.status;
-        grip = steer.offset;
+        aim = steer.readout;
+        if (steer.close_claw) {
+          Grab.set(true);
+          up_button.cancel();
+          camera_session.store(0);
+        }
       }
+      if (drive.assist_active) camera_session.store(0);
     } else {
       drive_holding = false;
       drive_assist.reset();
@@ -358,10 +373,12 @@ void usercontrol() {
     const bool pneumatic_input = grab_pressed || flippy_pressed || extend_pressed || hard_brake;
     const bool lift_input = Controller.ButtonR1.pressing() || Controller.ButtonL1.pressing();
     const bool driver_input = abs(Controller.Axis3.value()) > 5 || abs(Controller.Axis1.value()) > 5 ||
-        up_down || pneumatic_input || intake_pct != 0 || lift_input ||
+        up_down || up_action == pin_aim::UpAction::aim || pneumatic_input || intake_pct != 0 || lift_input ||
         drive_still_moving; // No recording armed mid-correction, mid-fade or while still rolling to a stop.
     if (recorder_tick(!match_connected, imu_ready, driver_input, intake_pct, now,
                       up_action == pin_aim::UpAction::send_run)) {
+      up_button.cancel();
+      camera_session.store(0);
       // The recorder braked the drive (and may have paused to save the run):
       // restart the lift ramp from 0 instead of resuming a stale speed.
       drive_assist.reset();
@@ -370,7 +387,7 @@ void usercontrol() {
       drive_holding = true;
       if (!hard_braking) {
         drive_status = "BRAKE REC";
-        grip = {};
+        aim = {};
       }
     }
 
@@ -382,7 +399,7 @@ void usercontrol() {
       feedback.brake_rumble_pending = true;
       brake_stop_announced = true;
     }
-    feedback.update(driver_timer.time(msec), tip_readout, drive_status, grip);
+    feedback.update(driver_timer.time(msec), tip_readout, drive_status, aim);
 
     const double remaining_ms = recorder_period_ms - (driver_timer.time(msec) - loop_started_ms);
     wait(remaining_ms > 0 ? remaining_ms : 1, msec);
@@ -397,12 +414,13 @@ int main() {
   while (true) {
     const bool robot_enabled = Competition.isEnabled();
     const bool autonomous_mode = Competition.isAutonomous();
-    pin_aim::poll_camera(!autonomous_mode && !calibration_active.load() && Controller.ButtonUp.pressing());
+    const bool match_connected = Competition.isCompetitionSwitch() || Competition.isFieldControl();
+    const bool driver_mode = !autonomous_mode && (!match_connected || robot_enabled);
+    pin_aim::poll_camera(driver_mode && !calibration_active.load() ? camera_session.load() : 0);
     if (!robot_enabled || autonomous_mode) {
       calibration_driver_running = false;
       calibration_driver_paused = false;
     }
-    const bool match_connected = Competition.isCompetitionSwitch() || Competition.isFieldControl();
     const bool menu_allowed = brain_menu_allowed(robot_enabled, autonomous_mode, match_connected);
     const int next_selection = brain_menu_tick(
         current_auton_selection.load(), menu_allowed, imu_ready, robot_enabled);

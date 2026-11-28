@@ -308,7 +308,7 @@ int main(int, char** argv) {
     output = live.communicate(timeout=20)[0]
     os.close(master); os.close(slave)
     assert live.returncode == 0, output
-    assert "2 missing" in output and "Press Up again" in output, output
+    assert "2 missing" in output and "Hold Up and release again" in output, output
     assert (tmp / "live" / "rec_001.csv").read_text() == (tmp / "rec_001.csv").read_text(), output
 
     # A pulled cable: the script says so, keeps running without spinning, and gives up at the timeout.
@@ -668,7 +668,8 @@ void tick(double time, bool input = false, bool allowed = true) {
   vex::now = time;
   const auto action = up_button.update(Controller.ButtonUp.pressing(), !recorder_counting_down(),
                                        allowed && recorder_can_send(), vex::timer::system());
-  recorder_tick(allowed, true, input, 0, time, action == pin_aim::UpAction::send_run);
+  recorder_tick(allowed, true, input || action == pin_aim::UpAction::aim || Controller.ButtonUp.pressing(),
+                0, time, action == pin_aim::UpAction::send_run);
 }
 std::vector<int> times(const char* name) {
   std::istringstream csv(Brain.SDcard.files.at(name));
@@ -746,17 +747,22 @@ int main(int, char** argv) {
     for (double t = time + 20; t < time + 3000 + length; t += 10) tick(t, true);
     press(Controller.ButtonB, time + 3000 + length);
   };
-  auto send_all = [&](double time) {                 // Up, then loops until the send is done.
-    press(Controller.ButtonUp, time);
+  auto send_gesture = [&](double release_ms) {
+    Controller.ButtonUp.pressed = true; tick(release_ms - pin_aim::send_hold_ms);
+    Controller.ButtonUp.pressed = false; tick(release_ms);
+  };
+  auto send_all = [&](double time) {
+    send_gesture(time);
     for (int i = 0; recorder_sending(); ++i) { assert(i < 1000); tick(time + 20 + i * 10); }
   };
   press(Controller.ButtonA, 40000);
   record(40000, 200);
-  assert(strstr(recorder_status(), "USB, then Up") && Brain.SDcard.files.size() == 2);
+  assert(strstr(recorder_status(), "hold Up USB") && Brain.SDcard.files.size() == 2);
   assert(recorder_can_send());
   Controller.ButtonUp.pressed = true; tick(43500); tick(43750);
   Controller.ButtonUp.pressed = false; tick(43760);
-  assert(!recorder_sending() && recorder_can_send()); // Holding to aim preserved the completed run.
+  assert(!recorder_sending() && recorder_can_send()); // A short tap arms pickup with a completed run.
+  press(Controller.ButtonUp, 43800); // Disarm before starting the next recording.
 
   // A new recording would replace it: A warns first, and a second A only counts within 3 seconds.
   press(Controller.ButtonA, 44000);
@@ -768,14 +774,14 @@ int main(int, char** argv) {
   send_all(50000);
   assert(strstr(recorder_status(), "PC verifying file"));
   tick(55100);
-  assert(strstr(recorder_status(), "PC no ACK"));
+  assert(strstr(recorder_status(), "No ACK"));
   press(Controller.ButtonA, 55200);
   assert(!recorder_counting_down() && strstr(recorder_status(), "Not saved"));
 
   // B stops a send; Up starts it over.
-  press(Controller.ButtonUp, 55400);
+  send_gesture(55900);
   assert(recorder_sending() && !recorder_can_send());
-  press(Controller.ButtonB, 55420);
+  press(Controller.ButtonB, 55920);
   assert(!recorder_sending() && strstr(recorder_status(), "USB send stopped"));
 
   // A run cut off partway (competition control connected) is dropped, never sent under an old id.
@@ -783,8 +789,10 @@ int main(int, char** argv) {
   assert(recorder_counting_down());
   for (double t = 56520; t < 59600; t += 10) tick(t, true);
   tick(59610, true, false);
-  press(Controller.ButtonUp, 60000);
+  send_gesture(60300);
   assert(!recorder_sending() && !recorder_can_send());
+
+  press(Controller.ButtonUp, 60400); // Cancel pickup: no completed run was available to send.
 
   // A complete new run gets a new id and is sent whole.
   press(Controller.ButtonA, 62000);  // Nothing unsaved is left, so no warning.

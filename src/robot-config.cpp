@@ -5,7 +5,7 @@ using namespace vex;
 
 brain Brain;
 controller Controller(primary);
-aivision PinCamera(PORT7); // Claw camera. Select the V5RC Override model in VEXcode.
+aivision PinCamera(PORT5); // Claw camera. Select the V5RC Override model in VEXcode.
 
 // Drive wiring: true reverses a motor so positive input moves both sides forward.
 // ratio6_1 is the blue 600 RPM cartridge. Set the external gear ratio separately below.
@@ -67,7 +67,7 @@ Drive chassis(
     calibration_config.gyro_scale,
 
     // Inactive holonomic motor objects: keep these on unused ports, away from the sensors.
-    PORT3, PORT4, PORT5, PORT6,
+    PORT3, PORT4, PORT7, PORT6,
 
     // Tracking wheel slots, unused in ZERO_TRACKER_ODOM. To add real tracking wheels later, plug
     // Rotation Sensors into these ports and change the mode above to TANK_TWO_ROTATION.

@@ -8,46 +8,28 @@
 
 namespace pin_aim {
 namespace {
-struct Point { int x, y; };
-// Image coordinates of the intended grip point with the jaws in pickup position.
-constexpr Point single_pin_sight{160, 120};
-constexpr Point cup_rim_sight{160, 120};
+constexpr int image_center_x = 160; // Mount the camera facing in the direction of travel.
 constexpr int deadband_px = 8;
 constexpr float turn_pct_per_px = 0.30f;
 constexpr float max_turn_pct = 20.0f;
 constexpr int min_score = 65;
-constexpr int evidence_score = 40; // A weak neighbor can veto a grip but cannot authorize one.
+constexpr int evidence_score = 40; // Weak neighboring detections can make the Cup label uncertain.
 constexpr int max_objects = 24;
 constexpr uint32_t poll_ms = 50;
 constexpr uint32_t max_age_ms = 150;
+constexpr int close_pin_span_px = 120; // Starting value: measure the Pin box at the jaws on the robot.
+constexpr int missing_frames_to_close = 3;
 
-enum class Kind : uint8_t { wait, no_cam, no_pin, check, single, pair };
+enum class Kind : uint8_t { wait, no_cam, no_pin, single, pair, uncertain };
+enum class Pickup : uint8_t { none, near, lost };
 struct Frame {
   uint32_t read_ms;
-  int16_t grip_x;
-  uint8_t grip_y;
+  int16_t center_x;
   Kind kind;
+  Pickup pickup;
 };
 static_assert(sizeof(Frame) == 8, "Keep driver and camera tasks on one atomic sample");
-std::atomic<Frame> latest{Frame{0, 0, 0, Kind::wait}};
-
-bool is_grip(Kind kind) { return kind == Kind::single || kind == Kind::pair; }
-Point sight(Kind kind) { return kind == Kind::pair ? cup_rim_sight : single_pin_sight; }
-
-struct Candidate {
-  Kind kind;
-  Point grip;
-  Point pin;
-  int pin_id;
-  int pin_span;
-};
-
-bool same_target(const Candidate& a, const Candidate& b) {
-  const int tolerance = std::max(12, std::min(36, b.pin_span / 2));
-  return a.kind == b.kind && a.pin_id == b.pin_id &&
-      std::abs(a.pin.x - b.pin.x) <= tolerance && std::abs(a.pin.y - b.pin.y) <= tolerance &&
-      std::abs(a.grip.x - b.grip.x) <= tolerance && std::abs(a.grip.y - b.grip.y) <= tolerance;
-}
+std::atomic<Frame> latest{Frame{0, 0, Kind::wait, Pickup::none}};
 
 bool label_ends_with(const char* label, const char* suffix) {
   if (!label) return false;
@@ -55,9 +37,36 @@ bool label_ends_with(const char* label, const char* suffix) {
   return length >= n && strcasecmp(label + length - n, suffix) == 0;
 }
 
-enum class Relation { separate, unclear, joined };
+bool valid_box(const aivision::object& obj, int threshold) {
+  return obj.exists && obj.score >= threshold && obj.width > 0 && obj.height > 0 &&
+      obj.centerX >= 0 && obj.centerX <= 320 && obj.centerY >= 0 && obj.centerY <= 240;
+}
 
-Relation locate_rim(const aivision::object& pin, const aivision::object& cup, Point& rim) {
+bool is_pin(const aivision::object& obj) {
+  // Other models reuse Override's class IDs. Verify the camera's label as well.
+  return obj.id >= 0 && obj.id <= 3 && label_ends_with(obj.className, "pin");
+}
+
+int select_pin(int count) {
+  int best = -1;
+  int best_error = 321, best_area = 0;
+  for (int i = 0; i < count; ++i) {
+    const auto& obj = PinCamera.objects[i];
+    if (!valid_box(obj, min_score) || !is_pin(obj)) continue;
+    const int error = std::abs(obj.centerX - image_center_x);
+    const int area = obj.width * obj.height;
+    if (error < best_error || (error == best_error && area > best_area)) {
+      best = i;
+      best_error = error;
+      best_area = area;
+    }
+  }
+  return best;
+}
+
+// Used only for the driver's Cup + Pin indicator.
+enum class Relation { separate, unclear, joined };
+Relation cup_relation(const aivision::object& pin, const aivision::object& cup) {
   const float dx = pin.centerX - cup.centerX, dy = pin.centerY - cup.centerY;
   const float gap_x = std::fabs(dx) - 0.5f * (cup.width + pin.width);
   const float gap_y = std::fabs(dy) - 0.5f * (cup.height + pin.height);
@@ -94,130 +103,111 @@ Relation locate_rim(const aivision::object& pin, const aivision::object& cup, Po
       (overlap < contact_tol && !half_pin_at_lip) || exposed < 0.20f * pin_length)
     return Relation::unclear;
 
-  // The near end of the Cup along its axis is the lip where the Pin emerges.
-  // A cropped Cup would move this estimate away from the physical lip.
+  // A cropped Cup's box does not show the whole silhouette.
   if (cup.centerX * 2 <= cup.width || (320 - cup.centerX) * 2 <= cup.width ||
       cup.centerY * 2 <= cup.height || (240 - cup.centerY) * 2 <= cup.height)
     return Relation::unclear;
-  const float rim_fraction = 0.5f * length / distance;
-  rim = {static_cast<int>(std::lround(cup.centerX + dx * rim_fraction)),
-         static_cast<int>(std::lround(cup.centerY + dy * rim_fraction))};
-  if (rim.x < 0 || rim.x > 320 || rim.y < 0 || rim.y > 240) return Relation::unclear;
   return Relation::joined;
 }
 
-Candidate select_grip(int count) {
-  // Indices refer to one snapshot. Count potential partners on both sides before
-  // selecting the driver's target, so a stack or a second nearby Pin cannot claim the same Cup.
-  struct PinMatch { int index, neighbors, cup_slot; Relation relation; Point rim; };
-  struct CupMatch { int index, neighbors; };
-  PinMatch pins[max_objects]{};
-  CupMatch cups[max_objects]{};
-  int pin_count = 0, cup_count = 0;
-  for (int i = 0; i < count && i < max_objects; ++i) {
-    const auto& obj = PinCamera.objects[i];
-    if (!obj.exists || obj.score < evidence_score || obj.width <= 0 || obj.height <= 0 ||
-        obj.centerX < 0 || obj.centerX > 320 || obj.centerY < 0 || obj.centerY > 240) continue;
-    if (obj.id >= 0 && obj.id <= 3 && label_ends_with(obj.className, "pin"))
-      pins[pin_count++].index = i;
-    else if (obj.id == 4 && label_ends_with(obj.className, "cup"))
-      cups[cup_count++].index = i;
+Kind describe_pin(int pin_index, int count) {
+  const auto& pin = PinCamera.objects[pin_index];
+  int partner = -1;
+  for (int i = 0; i < count; ++i) {
+    const auto& cup = PinCamera.objects[i];
+    if (cup.id != 4 || !valid_box(cup, evidence_score) || !label_ends_with(cup.className, "cup")) continue;
+    const Relation relation = cup_relation(pin, cup);
+    if (relation == Relation::separate) continue;
+    if (partner >= 0 || relation == Relation::unclear || cup.score < min_score) return Kind::uncertain;
+    partner = i;
   }
-  for (int p = 0; p < pin_count; ++p) {
-    auto& match = pins[p];
-    for (int c = 0; c < cup_count; ++c) {
-      const Relation relation = locate_rim(PinCamera.objects[match.index], PinCamera.objects[cups[c].index], match.rim);
-      if (relation == Relation::separate) continue;
-      ++match.neighbors;
-      ++cups[c].neighbors;
-      match.cup_slot = c;
-      match.relation = relation;
-    }
+  if (partner < 0) return Kind::single;
+  for (int i = 0; i < count; ++i) {
+    const auto& other = PinCamera.objects[i];
+    if (i != pin_index && valid_box(other, evidence_score) && is_pin(other) &&
+        cup_relation(other, PinCamera.objects[partner]) != Relation::separate) return Kind::uncertain;
   }
-
-  Candidate best{Kind::no_pin, {}, {}, -1, 0};
-  int best_error = 321, best_area = 0;
-  for (int p = 0; p < pin_count; ++p) {
-    const auto& match = pins[p];
-    const auto& pin = PinCamera.objects[match.index];
-    if (pin.score < min_score) continue;
-    const Point pin_center{pin.centerX, pin.centerY};
-    Point grip = pin_center;
-    Kind kind = Kind::single;
-    if (match.neighbors > 0) {
-      const auto& cup = cups[match.cup_slot];
-      if (match.neighbors == 1 && cup.neighbors == 1 && match.relation == Relation::joined &&
-          PinCamera.objects[cup.index].score >= min_score) {
-        kind = Kind::pair;
-        grip = match.rim;
-      } else {
-        kind = Kind::check;
-      }
-    }
-    const int error = std::abs(grip.x - sight(kind).x), area = pin.width * pin.height;
-    if (error < best_error || (error == best_error && area > best_area)) {
-      best = {kind, grip, pin_center, pin.id, std::max(pin.width, pin.height)};
-      best_error = error;
-      best_area = area;
-    }
-  }
-  return best;
+  return Kind::pair;
 }
 } // namespace
 
-void poll_camera(bool up_down) {
+void poll_camera(uint32_t session) {
+  struct Track {
+    int id = -1, x = 0;
+    bool locked = false, near = false;
+    int missing = 0;
+  };
+  static Track track;
+  static uint32_t last_session = 0;
   static bool model_enabled = false;
   static uint32_t last_read_ms = 0;
-  static Candidate previous{};
-  if (!up_down) {
+  if (session != last_session) {
+    track = {};
     model_enabled = false;
-    previous = {};
-    return;
+    last_session = session;
   }
+  if (!session) return;
   const uint32_t now = timer::system();
   const uint32_t elapsed = now - last_read_ms;
   if (elapsed < poll_ms) return;
   last_read_ms = now;
+  if (elapsed > max_age_ms) track = {};
 
-  Frame frame{now, 0, 0, Kind::no_cam};
-  const bool connected = PinCamera.installed();
-  if (connected) {
+  Frame frame{now, 0, Kind::no_cam, Pickup::none};
+  if (PinCamera.installed()) {
     if (!model_enabled) PinCamera.modelDetection(true);
-    const Candidate target = select_grip(PinCamera.takeSnapshot(aivision::ALL_AIOBJS, max_objects));
-    frame.kind = target.kind;
-    if (is_grip(target.kind)) {
-      if (elapsed <= max_age_ms && same_target(previous, target)) {
-        frame.grip_x = static_cast<int16_t>(target.grip.x);
-        frame.grip_y = static_cast<uint8_t>(target.grip.y);
-      } else {
-        frame.kind = Kind::wait;
+    const int found = PinCamera.takeSnapshot(aivision::ALL_AIOBJS, max_objects);
+    const int count = std::min(found, max_objects);
+    const int index = select_pin(count);
+    if (found >= 0 && index < 0) {
+      frame.kind = Kind::no_pin;
+      if (!track.locked) track.id = -1;
+      track.near = false;
+      if (track.locked) {
+        if (track.missing < missing_frames_to_close) ++track.missing;
+        if (track.missing == missing_frames_to_close) frame.pickup = Pickup::lost;
       }
+    } else if (index >= 0) {
+      const auto& pin = PinCamera.objects[index];
+      frame.center_x = pin.centerX;
+      const int span = std::max(pin.width, pin.height);
+      const int tolerance = std::max(12, std::min(36, span / 2));
+      const bool same_pin = pin.id == track.id && std::abs(frame.center_x - track.x) <= tolerance;
+      const bool near = span >= close_pin_span_px;
+      frame.kind = same_pin ? describe_pin(index, count) : Kind::wait;
+      if (same_pin && track.near && near) frame.pickup = Pickup::near;
+      track.id = pin.id;
+      track.x = frame.center_x;
+      track.locked = same_pin;
+      track.near = near;
+      track.missing = 0;
     }
-    previous = target;
-  } else {
-    previous = {};
   }
-  model_enabled = connected;
+  model_enabled = frame.kind != Kind::no_cam;
+  if (!model_enabled) track = {};
   latest.store(frame, std::memory_order_relaxed);
 }
 
-Steering steering(UpAction action, uint32_t pressed_ms, float manual_turn_pct, bool hard_brake) {
+Steering steering(UpAction action, uint32_t session, float manual_turn_pct, bool hard_brake) {
   if (action != UpAction::aim || manual_turn_pct != 0 || hard_brake)
-    return {manual_turn_pct, nullptr, {}};
+    return {manual_turn_pct, nullptr, {}, false};
   const Frame frame = latest.load(std::memory_order_relaxed);
   const uint32_t now = timer::system();
   const uint32_t age = now - frame.read_ms;
-  if (age > max_age_ms || age > now - pressed_ms || frame.kind == Kind::wait) return {0, "AIM WAIT", {}};
-  if (frame.kind == Kind::no_cam) return {0, "AIM NO CAM", {}};
-  if (frame.kind == Kind::no_pin) return {0, "AIM NO PIN", {}};
-  if (frame.kind == Kind::check) return {0, "AIM CHECK", {}};
+  if (!session || age > max_age_ms || age >= now - session || frame.kind == Kind::wait)
+    return {0, "AIM WAIT", {}, false};
+  if (frame.pickup != Pickup::none) return {0, frame.pickup == Pickup::near ? "GRAB NEAR" : "GRAB LOST", {}, true};
+  if (frame.kind == Kind::no_cam) return {0, "AIM NO CAM", {}, false};
+  if (frame.kind == Kind::no_pin) return {0, "AIM NO PIN", {}, false};
 
-  const Point reference = sight(frame.kind);
-  const GripOffset offset{true, frame.grip_x - reference.x, frame.grip_y - reference.y};
-  const bool pair = frame.kind == Kind::pair;
-  if (std::abs(offset.x) <= deadband_px) return {0, pair ? "C+P X OK" : "PIN X OK", offset};
-  const float turn = std::min(max_turn_pct, (std::abs(offset.x) - deadband_px) * turn_pct_per_px);
-  if (offset.x > 0) return {turn, pair ? "C+P RIGHT" : "PIN RIGHT", offset};
-  return {-turn, pair ? "C+P LEFT" : "PIN LEFT", offset};
+  const int error = frame.center_x - image_center_x;
+  const char* piece = "PIN";
+  if (frame.kind == Kind::pair) piece = "C+P";
+  if (frame.kind == Kind::uncertain) piece = "C+P?";
+  const AimReadout readout{piece, error};
+  if (std::abs(error) <= deadband_px) return {0, "AIM CENTER", readout, false};
+  const float turn = std::min(max_turn_pct, (std::abs(error) - deadband_px) * turn_pct_per_px);
+  if (error > 0) return {turn, "AIM RIGHT", readout, false};
+  return {-turn, "AIM LEFT", readout, false};
 }
 } // namespace pin_aim

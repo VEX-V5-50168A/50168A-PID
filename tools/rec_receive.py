@@ -6,10 +6,11 @@
 
 1. Plug the USB cable straight into the Brain (not the controller) while the program keeps running.
    Do not stop the program: the run is only in the Brain's memory.
-2. Start this script, then press Up on the controller. Progress shows on the controller screen.
+2. Start this script, then hold Up for 0.6 seconds and release. Older hold-to-aim firmware uses a tap
+   to send. Progress shows on the controller screen.
 3. After all rows and the whole-file SHA-256 match, the run is written, flushed and read back for verification.
    The receiver saves recordings/rec_NNN.csv and returns a confirmation to hash-enabled firmware.
-   If rows were damaged, the script says how many are missing; press Up again and it fills them in.
+   If rows were damaged, the script says how many are missing; hold Up and release again and it fills them in.
 
 Only the Python standard library is needed. The serial port must not be open in another program:
 close the VS Code / VEXcode terminal for this robot first.
@@ -246,9 +247,9 @@ def listen(directory, timeout_s, ports=None, watch=False):
     if not fds and not watch:
         sys.exit("Could not open any Brain port.")
     if fds:
-        print(f"Listening on {', '.join(fds.values())}. Press Up on the controller. Ctrl+C to quit.")
+        print(f"Listening on {', '.join(fds.values())}. Hold Up for 0.6 seconds and release. Ctrl+C to quit.")
     else:
-        print("Waiting for a Brain USB connection. Press Up on the controller after connecting.")
+        print("Waiting for a Brain USB connection. Hold Up for 0.6 seconds and release after connecting.")
 
     collector = Collector()
     saved = {}
@@ -292,14 +293,14 @@ def listen(directory, timeout_s, ports=None, watch=False):
                                 path = report(collector, run, directory)
                                 saved[fingerprint] = path
                         except (OSError, ValueError) as error:
-                            print(f"Could not save run {run}: {error}. Press Up to retry after fixing the destination.")
+                            print(f"Could not save run {run}: {error}. Hold Up and release to retry after fixing the destination.")
                             continue
                         if collector.runs[run]["requires_hash"]:
                             try:
                                 confirm_saved(fd, run, collector.runs[run]["rows"], digest)
                                 print(f"Confirmed saved run {run} to the Brain.")
                             except OSError as error:
-                                print(f"File saved at {path}; USB confirmation failed: {error}. Press Up to resend.")
+                                print(f"File saved at {path}; USB confirmation failed: {error}. Hold Up and release to resend.")
                         if not watch:
                             return
             if (not fixed or watch) and time.monotonic() - last_scan > 1:
@@ -318,7 +319,7 @@ def listen(directory, timeout_s, ports=None, watch=False):
                 if missing == [] and collector.runs[run]["requires_hash"]:
                     reason = "SHA256 mismatch" if collector.runs[run]["expected_hash"] else "waiting for SHA256 end frame"
                 print(f"Run {run}: {len(collector.runs[run]['data'])} rows received, {reason} "
-                      f"({collector.damaged} damaged lines). Press Up again to fill them in.")
+                      f"({collector.damaged} damaged lines). Hold Up and release again to fill them in.")
             if timeout_s and time.monotonic() - last_frame > timeout_s:
                 sys.exit("Nothing complete received before the timeout.")
     except KeyboardInterrupt:

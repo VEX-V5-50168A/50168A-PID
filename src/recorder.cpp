@@ -164,7 +164,7 @@ const char* recorder_take_rumble() {
   return pattern;
 }
 
-bool recorder_tick(bool allowed, bool imu_ready, bool driver_input, int intake_pct, double now_ms, bool send_tap) {
+bool recorder_tick(bool allowed, bool imu_ready, bool driver_input, int intake_pct, double now_ms, bool send_requested) {
   const bool arm = Controller.ButtonA.pressing();
   const bool stop = Controller.ButtonB.pressing();
   bool arm_press = arm && !last_arm;
@@ -181,7 +181,7 @@ bool recorder_tick(bool allowed, bool imu_ready, bool driver_input, int intake_p
   receive_pc_confirmation();
   if (awaiting_pc && now_ms >= pc_deadline_ms) {
     awaiting_pc = false;
-    set_status("PC no ACK: Up retry");
+    set_status("No ACK: hold Up");
     rumble = "...";
   }
 
@@ -194,7 +194,7 @@ bool recorder_tick(bool allowed, bool imu_ready, bool driver_input, int intake_p
     }
     return stopped_drive; // Recording cannot start while a send is running.
   }
-  if (send_tap && recorder_can_send()) {
+  if (send_requested && recorder_can_send()) {
     start_send(now_ms);
     return stopped_drive;
   }
@@ -265,15 +265,15 @@ bool recorder_tick(bool allowed, bool imu_ready, bool driver_input, int intake_p
       dr4b_hold();
       char text[24];
       if (!Brain.SDcard.isInserted()) {
-        // Kept in memory: plug the USB cable into the Brain, start tools/rec_receive.py, press Up.
+        // Kept in memory: plug the USB cable into the Brain, start tools/rec_receive.py, hold Up and release.
         unsaved = sample_count > 0;
-        snprintf(text, sizeof(text), "%.1fs: USB, then Up", seconds);
+        snprintf(text, sizeof(text), "%.1fs: hold Up USB", seconds);
         rumble = "-";
       } else {
         const int number = save();
         unsaved = number == 0 && sample_count > 0;
         if (number > 0) snprintf(text, sizeof(text), "Saved rec_%03d %.1fs", number, seconds);
-        else snprintf(text, sizeof(text), "SD failed: Up = USB");
+        else snprintf(text, sizeof(text), "SD fail: hold Up");
         rumble = number > 0 ? "-" : "...";
       }
       set_status(text);

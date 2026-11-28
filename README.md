@@ -34,7 +34,7 @@ overwrites the lift command every loop, so the lift does not move (and the drive
 | Left front / middle / rear | 14 / 13 / 12 | Front/rear blue 600 RPM. Middle 200 RPM (`ratio18_1`). All three reversed based on the observed wheel directions |
 | Right front / middle / rear | 16 / 15 / 11 | Front/rear blue 600 RPM. Middle 200 RPM (`ratio18_1`). All three non-reversed |
 | IMU | 21 | Keep still during startup calibration; the controller rumbles twice when ready |
-| Claw AI Vision Sensor | 7 | V5RC Override AI classifications for driver-assisted Pin pickup |
+| Claw AI Vision Sensor | 5 | V5RC Override AI classifications for driver-assisted Pin pickup |
 | Tracking wheels | none (19 / 20 reserved) | Not installed. Position uses the drive encoders; see below for adding wheels later |
 | rotation_bar / rotation_bar2 (DR4B lift) | 10 / 1 | Green 200 RPM cartridges, mounted mirrored, so rotation_bar2 is reversed. Replaces the old conveyor |
 | float_intake | 18 | Old intake, green 200 RPM cartridge |
@@ -107,11 +107,11 @@ The six legacy High Stakes routines marked `HS` remain migration references and 
   Combined throttle/turn is scaled together to keep both sides within +/-12 V
   without clipping away their steering ratio. Auton PID keeps its existing output behavior.
 - X toggles the clamp on three-wire A. Holding X toggles only once.
-- Hold **Up** to aim the claw at a single Pin or the junction of a Cup and Pin. In a match, during a recording or with no completed run in memory, aiming activates on press. When a completed run is available for USB transfer in standalone driving, tap **Up** to send it or hold it for 0.25 seconds to aim.
+- Tap **Up** to arm automatic pickup and tap it again to cancel. After the selected Pin comes close or disappears from view, the claw closes once and pickup disarms. A completed practice recording can be sent over USB by holding **Up** for at least 0.6 seconds and releasing it.
 - Y toggles the claw flip on three-wire C. Holding Y toggles only once.
 - Right moves the claw forward on three-wire B (writes true). Left no longer retracts it: Left is now the
   hard brake (see "Anti-tip driver assist"). Confirm the valve/tubing direction
-  on the robot. Up/Down no longer operate pneumatics; the old Up quick turn remains removed.
+  on the robot. The driver can toggle the clamp directly with X.
 - Hold R1 to raise the DR4B and L1 to lower it. Releasing (or pressing both) brakes at the current height.
 - Double-click R1 to send the DR4B all the way up, or L1 all the way down.
   Double-click L1 also retracts Flippy and opens the claw immediately when lowering starts.
@@ -127,23 +127,15 @@ The six legacy High Stakes routines marked `HS` remain migration references and 
 - The controller screen shows the DR4B angle (`Lift ... deg`), and the controller buzzes once when the lift
   reaches its top limit.
 
-### Test and calibrate the claw camera
+### Test camera-assisted steering
 
-**Live preview on a Mac.** Plug a USB-C data cable directly from the AI Vision Sensor into the Mac. In VEXcode V5, a temporary project is enough. Open **Devices → Add a Device → AI Vision → Port 7 → Configure**. Enable **AI Classification**, select **V5RC Override**, and watch the boxes as you move the pieces. Look at the centers, widths, heights and confidence scores for a single Pin, an assembled Cup and Pin, and the same two pieces placed beside each other. For the assembled case, check whether the camera can see both objects from the claw's approach angle. Select **Close → Done** to save the configuration. If the Mac app shows a black preview, enable **System Settings → Privacy & Security → Camera → VEXcode V5** and restart it. [VEX connection guide](https://kb.vex.com/hc/en-us/articles/24065940132756-Connect-the-AI-Vision-Sensor-to-App-based-VEXcode-V5) · [macOS camera permission](https://kb.vex.com/hc/en-us/articles/26884355215636-Allow-Camera-Permissions-for-AI-Vision-Sensor-on-macOS-in-App-based-VEXcode-V5)
+**Live preview on a Mac.** Plug a USB-C data cable directly from the AI Vision Sensor into the Mac. In VEXcode V5, a temporary project is enough. Open **Devices → Add a Device → AI Vision → Port 5 → Configure**. Enable **AI Classification**, select **V5RC Override**, and watch the boxes as you move the pieces. Look at the centers, widths, heights and confidence scores for a single Pin, an assembled Cup and Pin, and the same two pieces placed beside each other. For the assembled case, check whether the camera can see both objects from the claw's approach angle. Select **Close → Done** to save the configuration. If the Mac app shows a black preview, enable **System Settings → Privacy & Security → Camera → VEXcode V5** and restart it. [VEX connection guide](https://kb.vex.com/hc/en-us/articles/24065940132756-Connect-the-AI-Vision-Sensor-to-App-based-VEXcode-V5) · [macOS camera permission](https://kb.vex.com/hc/en-us/articles/26884355215636-Allow-Camera-Permissions-for-AI-Vision-Sensor-on-macOS-in-App-based-VEXcode-V5)
 
-**Robot trial.** Move the sensor connection to Smart Port 7 on the Brain and run the feature build. Mount the camera upright in its normal pickup orientation. Hold **Up** and center the right stick to read the program's chosen grip on the controller. For stationary calibration, support the drivetrain with the wheels clear of the floor.
+**Robot trial.** Connect the sensor to Smart Port 5 on the Brain. With the lens 6 inches directly above the claw center, point it straight ahead in the pickup position. It can tilt down to keep the Pin visible during approach. Keep the image level left to right. Place a Pin directly ahead of the chassis and check that it appears near the image midline. Then tap **Up** with the right stick centered and move the Pin left and right to check the turn direction.
 
-| Controller | Grab point | Calibration in `src/pin_aim.cpp` |
-| --- | --- | --- |
-| `PIN` | Center of the single Pin's detection box, initially aiming for its middle | `single_pin_sight` |
-| `C+P` | Center of the Cup opening on the side where the Pin emerges | `cup_rim_sight` |
-| `AIM CHECK` | The boxes have an unclear joint, a weak nearby detection, or competing partners | Automatic turn pauses |
+The camera task samples at intervals of at least 50 ms. It selects a Pin scoring at least 65% whose center is closest to the image midline (`x = 160`). After two consistent samples, the chassis turns toward that Pin, up to 20%. Within 8 pixels the automatic turn stops. Tap **Up** again to cancel. The right stick temporarily suspends pickup, which needs a fresh lock when the stick returns to center. **X** takes manual control of the clamp and **Left** applies the hard brake. Either cancels pickup. Loss of the Pin or camera, or a sample older than 150 ms, stops the automatic turn.
 
-1. Place a single Pin at the depth and height where the open jaws actually grip it. Hold **Up** and read the two signed offsets on the controller. They are pixels from the selected sight, positive right and down. Both sights start at `{160, 120}`. For example, `PIN X OK +4,+22` with the Pin correctly positioned gives `single_pin_sight{164, 142}`.
-2. Repeat with an assembled piece. Put the **Cup lip where the Pin emerges** between the jaws, read the offsets after `C+P` appears, and add them to `cup_rim_sight`. Rebuild with the two measured sights. Test each piece to the left, right and on the sight line. `X OK` means horizontal error is within 8 pixels. The second number lets the driver judge vertical alignment at the calibrated pickup pose. The driver controls approach, lift and **X** to close.
-3. Set a Cup beside the Pin and repeat. A clearly separate Cup should leave the Pin selected. The program estimates the lip from the Cup and Pin centers and the projected size of the Cup. It needs a visible Pin protruding from a single matching Cup and two consistent samples before steering. An end-on view, occlusion or overlapping objects at different depths can defeat that estimate. Use the right stick or release **Up** to take over.
-
-The camera task samples at intervals of at least 50 ms. A selected object needs a score of at least 65%; nearby detections scoring 40–64% can flag an uncertain grip. `AIM WAIT` covers a new target or a sample older than 150 ms. `AIM NO CAM` and `AIM NO PIN` mean the camera is disconnected or no qualifying Pin is visible. Each of those states commands zero automatic turn. The steering cap is 20%.
+The controller shows the direction, the piece and the signed horizontal error in pixels. For example, `AIM RIGHT C+P +30` means the visible Pin is 30 pixels to the right of center and the boxes suggest it is in a Cup. `PIN` indicates a Pin with no apparent Cup attached, and `C+P?` indicates an uncertain pairing. All three follow the visible Pin. The driver controls approach and lift height. With pickup armed and a Pin tracked, either of two conditions closes the claw once. Two consecutive frames with the Pin box spanning at least 120 pixels on its longer side trigger a close, as do three consecutive valid snapshots without a qualifying Pin after lock. The loss trigger can also fire if the Pin leaves the image sideways. An empty scene at startup, a camera disconnect, or stalled snapshots clear or lack the evidence for a close. For the 6-inch mount, measure the box span at actual pickup depth and adjust `close_pin_span_px` in `src/pin_aim.cpp`. The 120-pixel default is a trial value.
 
 ## DR4B lift
 
@@ -259,7 +251,7 @@ memory until you send it over the USB cable.
 4. At the end the robot brakes while saving. Normal driver control then resumes, so release the sticks and action buttons.
    - **With an SD card** the controller shows `Saved rec_001 15.0s`. Each run gets the next free number.
      Copy the file to your computer.
-   - **Without an SD card** it shows `15.0s: USB, then Up`. **Do not stop the program or turn the Brain off**:
+   - **Without an SD card** it shows `15.0s: hold Up USB`. **Do not stop the program or turn the Brain off**:
      the run exists only in memory. Plug a USB cable from your computer **into the Brain** (not the controller;
      through the controller the radio is far too slow for this), close the VS Code / VEXcode terminal for this
      robot so the port is free. This Mac can receive automatically after a one-time setup:
@@ -269,8 +261,8 @@ memory until you send it over the USB cable.
      ```
 
      The receiver starts now and at login, waits for USB, saves successive runs to `recordings/`, and
-     reconnects when the cable is plugged back in. Plug in the Brain, wait about two seconds, then press
-     **Up** on the controller. There is no terminal command to run for each recording.
+     reconnects when the cable is plugged back in. Plug in the Brain, wait about two seconds, then hold
+     **Up** for 0.6 seconds and release. There is no terminal command to run for each recording.
      Check `build/rec-receiver.log` for `Saved ...`. Use `python3 tools/rec_autostart.py uninstall`
      to remove automatic startup.
 
@@ -280,18 +272,18 @@ memory until you send it over the USB cable.
      python3 tools/rec_receive.py
      ```
 
-     When it says `Listening`, press **Up** on the controller. The controller shows `USB sending ..%`, then
+     When it says `Listening`, hold **Up** for 0.6 seconds and release. The controller shows `USB sending ..%`, then
      `PC verifying file`. Sending a full run takes about 5 seconds. The Brain sends a SHA-256 digest of the
      entire CSV, and the computer checks it against the received bytes. The computer writes and flushes a
      temporary file, verifies its hash by reading it back, publishes `recordings/rec_001.csv`, and returns
      the run id, row count and hash in a confirmation. The controller then shows **`PC saved: SHA256 OK`**
-     and rumbles twice. A missing confirmation for 5 seconds shows `PC no ACK: Up retry`; press **Up** again.
+     and rumbles twice. A missing confirmation for 5 seconds shows `No ACK: hold Up`; hold **Up** and release again.
      Resending a saved run during the same receiver session returns its confirmation again.
      The receiver also accepts files from older robot programs, whose controller still shows `check PC`.
      New confirmations require downloading the updated robot program to the Brain.
      Every line also carries a checksum. If any were damaged, the script reports missing rows or a hash
-     mismatch, and pressing **Up** again fills the gaps. **B** stops a send; once nothing is recording or sending, **B** clears the recorder message and returns the controller to the normal driving screen (the run stays in memory). If the cable is pulled, plug it
-     back in, then press **Up**. Pressing **A** while the run in memory has neither an SD save nor a verified PC save shows
+     mismatch, and holding and releasing **Up** again fills the gaps. **B** stops a send; once nothing is recording or sending, **B** clears the recorder message and returns the controller to the normal driving screen (the run stays in memory). If the cable is pulled, plug it
+     back in, then hold **Up** and release. Pressing **A** while the run in memory has neither an SD save nor a verified PC save shows
      `Not saved! A again`; a second **A** within 3 seconds replaces it with a new recording. A recording cut off
      partway (competition control connected, calibration, mode change) is discarded and cannot be sent.
      The project's VEX interactive terminal is disabled so the background receiver can own the USB user
