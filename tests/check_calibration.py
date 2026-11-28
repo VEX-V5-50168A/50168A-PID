@@ -230,7 +230,7 @@ int main() {
   tap(brain_ui::next);
   assert(selection == 1);
   down(240, 210); // Home Calibrate overlaps Reset/Start: consume the entry tap.
-  assert(selection == 7 && displays("Tap Start"));
+  assert(selection == calibration_selection_start && displays("Tap Start"));
   assert(calibration_active.load());
   down(350, 210); // Sliding a held finger must not start a measurement.
   assert(displays("Tap Start"));
@@ -262,7 +262,7 @@ int main() {
   // Reverse travel is valid, uses sensor deltas rather than total positions,
   // and never probes the uninstalled placeholder tracking wheel.
   tap(brain_ui::tabs[1]);
-  assert(selection == 8 && displays("Actual travel: 48.0"));
+  assert(selection == calibration_selection_start + 1 && displays("Actual travel: 48.0"));
   chassis.left = 100; chassis.right = 200;
   tap(brain_ui::action);
   tap(brain_ui::distance_steps[3]);
@@ -320,7 +320,7 @@ int main() {
   assert(displays("Tap Start"));
   tap(brain_ui::action);
   tap(brain_ui::tabs[2]);
-  assert(selection == 9 && displays("Tap Start"));
+  assert(selection == calibration_selection_start + 2 && displays("Tap Start"));
   tap(brain_ui::action);
   vex::now += 5000;
   tap(brain_ui::action); // Drift must still run the full ten seconds.
@@ -330,10 +330,10 @@ int main() {
   assert(displays("Observed drift: +0.600 deg/min"));
 
   tap(brain_ui::menu);
-  assert(selection == 1 && displays("HS L left AWP")); // Restore prior auton.
+  assert(selection == 1 && displays("Override L")); // Restore prior auton.
   assert(!calibration_active.load());
   tap(brain_ui::calibrate);
-  assert(selection == 7 && displays("Tap Start"));
+  assert(selection == calibration_selection_start && displays("Tap Start"));
   tap(brain_ui::action);
   // Enabling competition discards the session without stopping motors or drawing.
   const int stops = chassis.stops, mechanism_stops = float_intake.stops + lift_holds;
@@ -343,7 +343,7 @@ int main() {
   assert(!calibration_active.load());
   tap(brain_ui::tabs[1]);
   down(350, 210);
-  assert(selection == 7 && chassis.stops == stops && Brain.Screen.frames == frames);
+  assert(selection == calibration_selection_start && chassis.stops == stops && Brain.Screen.frames == frames);
   assert(float_intake.stops + lift_holds == mechanism_stops);
   disabled = true;
   tick(); tick(); // A press held across re-enable/disable must not trigger Start.
@@ -359,7 +359,7 @@ int main() {
   tap(brain_ui::action);
   assert(displays("IMU not ready") && displays("No IMU"));
   tap(brain_ui::tabs[1]);
-  assert(selection == 8);
+  assert(selection == calibration_selection_start + 1);
   chassis.Gyro.connected = true; imu_ready = false;
   tap(brain_ui::action);
   assert(displays("IMU not ready"));
@@ -388,7 +388,7 @@ int main() {
   tap(brain_ui::previous); tap(brain_ui::previous);
   assert(selection == 0);
   tap(brain_ui::previous);
-  assert(selection == 6);
+  assert(selection == calibration_selection_start - 1);
   tap(brain_ui::next);
   assert(selection == 0);
 
