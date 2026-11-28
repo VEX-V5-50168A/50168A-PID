@@ -5,6 +5,7 @@ using namespace vex;
 
 brain Brain;
 controller Controller(primary);
+aivision PinCamera(PORT5); // Claw camera. Select the V5RC Override model in VEXcode.
 
 // Drive wiring: true reverses a motor so positive input moves both sides forward.
 // ratio6_1 is the blue 600 RPM cartridge. Set the external gear ratio separately below.
@@ -65,7 +66,7 @@ Drive chassis(
     calibration_config.gyro_scale,
 
     // Inactive holonomic motor objects: keep these on unused ports, away from the sensors.
-    PORT3, PORT4, PORT5, PORT6,
+    PORT3, PORT4, PORT8, PORT6,
 
     PORT19, // Forward tracker port (unused).
     calibration_config.forward_tracker_diameter,
