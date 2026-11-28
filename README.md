@@ -8,6 +8,8 @@ X/Y tracking starts at the autonomous entry.
 A driver run can be recorded and turned into auton code: see [Recording a driver run](#recording-a-driver-run).
 The Brain defaults to `Override R`.
 
+Quick reference: [Controller buttons](#controller-buttons) · [Practice recording buttons](#practice-recording-buttons).
+
 ## Where to start
 
 | File | What to edit |
@@ -92,6 +94,44 @@ Controller X/Y are optional next/previous menu shortcuts while disabled; calibra
 The six legacy High Stakes routines marked `HS` remain migration references and have not been redesigned for Override.
 
 ## Driver controls
+
+### Controller buttons
+
+These mappings apply during driver control.
+
+| Control | Action |
+| --- | --- |
+| Left stick up / down (Axis 3) | Drive forward / backward. |
+| Right stick left / right (Axis 1) | Turn left / right; temporarily override pickup steering. |
+| Hold **R1** | Raise the DR4B at 85%, slowing to 35% near the configured top. Holding R1 can continue past that height. |
+| Hold **L1** | Lower the DR4B at 60%, slowing to 35% near the bottom. |
+| Double-tap **R1** | Raise automatically to the configured top (currently 165°). |
+| Double-tap **L1** | Open the claw and lower automatically to the bottom stop. |
+| **R1 + L1** | Stop lift motion and cancel an automatic lift move. |
+| Press **X** | Toggle the claw open / closed once per press; cancel automatic pickup. |
+| Press **Left** / **Right** | Retract / extend the claw's Rotate mechanism. Releasing both, or pressing both together, keeps the last position command. |
+| Tap **Up** | Arm automatic pickup; tap again to cancel. You still drive forward / backward while pickup steers, adjusts lift height, and closes the claw when its pickup conditions are met. |
+| Hold **L2** | Hard-brake the drivetrain and cancel pickup, bypassing the lift-dependent drive ramps. Real-tip protection can still intervene at 10° or more. |
+
+Lift shortcuts continue after release; press either R1 or L1 again to cancel and regain manual control. For a double-tap, the first tap must last no more than 240 ms and the second press must follow within 240 ms of release. R1 or L1 also cancels automatic pickup in the normal pickup mode. **R2**, **Down**, and **Y** have no driver-control action in this version.
+
+When the robot is **disabled**, **X** moves to the next Brain menu selection and **Y** to the previous one. These menu shortcuts are separate from X's claw action during driving.
+
+### Practice recording buttons
+
+Recording and USB transfer are available only without a competition switch or field control connected.
+
+| Control | Action |
+| --- | --- |
+| Press **A** with sticks and action buttons released | Start the 3-second countdown, then record up to 15 seconds. The IMU must be ready. |
+| Press **A** during the countdown | Re-zero the starting pose and restart the countdown. |
+| Press **A** again after `Not saved! A again` | Confirm replacement of the unsaved run; press within 3 seconds. |
+| Press **B** | Cancel the countdown or USB transfer, finish an active recording early, or dismiss an idle recorder message. |
+| Hold **Up** for at least 0.6 s, then release | Send a completed run over USB when one is available. A short tap still controls pickup. |
+
+See [Recording a driver run](#recording-a-driver-run) for saving and receiving files.
+
+### Driving behavior and feedback
 
 - Split-stick Arcade: left stick up/down drives forward/backward; right stick left/right turns.
 - The Brain home menu is labelled `Split Arcade`. `F/T` shows raw forward/turn stick readings;
