@@ -29,7 +29,7 @@ void set_status(const char* text) {
   snprintf(status, sizeof(status), "%-19.19s", text); // Pad so a shorter text erases the old one.
 }
 
-RecorderSample read_sample(double t_ms, int intake_pct) {
+RecorderSample read_sample(double t_ms) {
   RecorderSample s;
   s.t_ms = t_ms;
   s.x = chassis.get_X_position();
@@ -42,10 +42,8 @@ RecorderSample read_sample(double t_ms, int intake_pct) {
   s.left_amp = LF.current(amp);
   s.right_amp = RF.current(amp);
   s.lift_deg = dr4b_angle();
-  s.intake_pct = intake_pct;
   s.grab = Grab.value();
   s.rotate = Rotate.value();
-  s.flippy = Flippy.value();
   return s;
 }
 
@@ -164,7 +162,7 @@ const char* recorder_take_rumble() {
   return pattern;
 }
 
-bool recorder_tick(bool allowed, bool imu_ready, bool driver_input, int intake_pct, double now_ms, bool send_requested) {
+bool recorder_tick(bool allowed, bool imu_ready, bool driver_input, double now_ms, bool send_requested) {
   const bool arm = Controller.ButtonA.pressing();
   const bool stop = Controller.ButtonB.pressing();
   bool arm_press = arm && !last_arm;
@@ -233,7 +231,6 @@ bool recorder_tick(bool allowed, bool imu_ready, bool driver_input, int intake_p
       awaiting_pc = false;
       chassis.drive_stop(brake);
       stopped_drive = true;
-      float_intake.stop(brake);
       dr4b_hold();
       // This spot and direction become (0, 0) and heading 0, exactly as autonomous() sets them.
       chassis.set_coordinates(0, 0, 0);
@@ -261,7 +258,6 @@ bool recorder_tick(bool allowed, bool imu_ready, bool driver_input, int intake_p
       // Stop like the end of autonomous: saving takes a moment, and motors must not keep
       // running on their last command while this loop is busy writing the file.
       chassis.drive_stop(brake);
-      float_intake.stop(brake);
       dr4b_hold();
       char text[24];
       if (!Brain.SDcard.isInserted()) {
@@ -291,7 +287,7 @@ bool recorder_tick(bool allowed, bool imu_ready, bool driver_input, int intake_p
   }
   if (logic.state != RecorderLogic::recording) return stopped_drive;
   if (now_ms >= next_sample_ms && sample_count < recorder_capacity) {
-    samples[sample_count++] = read_sample(logic.elapsed_ms(now_ms), intake_pct);
+    samples[sample_count++] = read_sample(logic.elapsed_ms(now_ms));
     next_sample_ms += recorder_period_ms;
     if (next_sample_ms <= now_ms) next_sample_ms = now_ms + recorder_period_ms; // Skip missed times; never burst to catch up.
   }

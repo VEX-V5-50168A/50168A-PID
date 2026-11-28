@@ -83,12 +83,12 @@ int main(int, char** argv) {
   assert(recorder_capacity > recorder_limit_ms / recorder_period_ms);
 
   char line[128];
-  RecorderSample s = {1500, -1.234f, 23.996f, 359.5f, 24, 23.5f, 11.9f, -3, 2.25f, 0.4f, 79.96f, -90, true, false, true};
+  RecorderSample s = {1500, -1.234f, 23.996f, 359.5f, 24, 23.5f, 11.9f, -3, 2.25f, 0.4f, 79.96f, true, false};
   assert(recorder_csv_line(line, sizeof(line), s) > 0);
-  assert(std::strcmp(line, "1500,-1.23,24.00,359.50,24.00,23.50,11.90,-3.00,2.25,0.40,80.0,-90,1,0,1\n") == 0);
+  assert(std::strcmp(line, "1500,-1.23,24.00,359.50,24.00,23.50,11.90,-3.00,2.25,0.40,80.0,1,0\n") == 0);
   assert(recorder_csv_line(line, 10, s) == 0); // Too small a buffer is reported, never overrun.
   assert(recorder_csv_line(line, 112, RecorderSample{15000, -144.99f, -144.99f, 359.99f, -999.99f, -999.99f,
-      -12.99f, -12.99f, -2.55f, -2.55f, -165.5f, -100, true, true, true}) > 0); // Worst case fits a row.
+      -12.99f, -12.99f, -2.55f, -2.55f, -165.5f, true, true}) > 0); // Worst case fits a row.
 
   // USB framing: standard CRC-16/CCITT-FALSE check value, and each line type round-trips its fields.
   assert(recorder_crc16("123456789", 9) == 0x29B1);
@@ -96,7 +96,7 @@ int main(int, char** argv) {
     char begin[200]; // The firmware uses the same size for the start line.
     assert(recorder_usb_begin(begin, sizeof(begin), 0xAB, 2) > 0);
     assert(std::strncmp(begin, "#B 000000AB 2 t_ms,x_in,", 24) == 0);
-    assert(std::strstr(begin, ",flippy*") != nullptr && begin[std::strlen(begin) - 1] == '\n');
+    assert(std::strstr(begin, ",grab,rotate*") != nullptr && begin[std::strlen(begin) - 1] == '\n');
     assert(recorder_usb_begin(begin, 100, 0xAB, 2) == 0);
   }
   assert(recorder_usb_end(line, sizeof(line), 0xAB, 2) == 19 && std::strncmp(line, "#E 000000AB 2*", 14) == 0);
@@ -114,8 +114,8 @@ int main(int, char** argv) {
   }
 
   // Simulated driver run, written with the real file format:
-  //   forward 24 in, clamp, pause, turn right 90, forward 12 in switching the intake on halfway,
-  //   raise the lift to 80 while standing, back up 6 in, intake off.
+  //   forward 24 in, clamp, pause, turn right 90, forward 12 in extending Rotate halfway,
+  //   raise the lift to 80 while standing, back up 6 in, retract Rotate.
   FILE* out = std::fopen(argv[1], "w");
   std::fputs(recorder_csv_header, out);
   std::vector<RecorderSample> run;
@@ -136,8 +136,7 @@ int main(int, char** argv) {
     left += forward + turn * M_PI / 180 * track / 2;
     right += forward - turn * M_PI / 180 * track / 2;
     RecorderSample row = {float(t), float(x), float(y), float(std::fmod(heading + 360, 360)),
-        float(left), float(right), 0, 0, 0, 0, float(lift), (t >= 4000 && t < 7000) ? -90 : 0,
-        t >= 2000, false, false};
+        float(left), float(right), 0, 0, 0, 0, float(lift), t >= 2000, t >= 4000 && t < 7000};
     assert(recorder_csv_line(line, sizeof(line), row) > 0);
     std::fputs(line, out);
     run.push_back(row);
@@ -203,14 +202,14 @@ int main(int, char** argv) {
         r"wait\((600|650), msec\);",             # The pause after clamping is kept.
         r"chassis\.turn_to_angle\(90\);",
         r"chassis\.drive_distance\(6\.0, 90\);",
-        r"float_intake\.spin\(reverse, 90, pct\);",  # Mid-drive action: no stop before the next point.
+        r"Rotate\.set\(true\);",  # Mid-drive action: no stop before the next point.
         r"chassis\.drive_distance\(6\.0, 90\);",
         r"chassis\.drive_stop\(hold\);",
         r"dr4b_move_to\(80\);",                  # Standing still: wait for the lift.
         r"wait\((300|350), msec\);",
         r"chassis\.drive_distance\(-6\.0, 90\);",  # Backing up needs no turn: the point is behind.
         r"chassis\.drive_stop\(hold\);",
-        r"float_intake\.stop\(brake\);",
+        r"Rotate\.set\(false\);",
     ]
     assert len(steps) == len(expected), code
     for step, pattern in zip(steps, expected):
@@ -237,10 +236,10 @@ int main(int, char** argv) {
             start, steps = angle, max(1, duration // 10)
             for k in range(steps):
                 angle = start + (end - start) * (k + 1) / steps
-                rows.append(f"{t},0,0,0,0,0,0,0,0,0,{angle + rng.uniform(-noise, noise):.1f},0,0,0,0")
+                rows.append(f"{t},0,0,0,0,0,0,0,0,0,{angle + rng.uniform(-noise, noise):.1f},0,0")
                 t += 10
         path.write_text("t_ms,x_in,y_in,heading_deg,left_in,right_in,left_volt,right_volt,left_amp,right_amp,"
-                        "lift_deg,intake_pct,grab,rotate,flippy\n" + "\n".join(rows) + "\n")
+                        "lift_deg,grab,rotate\n" + "\n".join(rows) + "\n")
         return path
     def lift_steps(segments, seed=0):
         out = subprocess.run([sys.executable, str(ROOT / "tools/rec_to_auton.py"),
@@ -477,7 +476,7 @@ int main(int, char** argv) {
     for actual, expected_point in zip(points, [(0, 24), (6, 24), (12, 24), (6, 24)]):
         assert all(abs(a-b) < 1e-6 for a,b in zip(actual, expected_point)), points
     assert "drive_to_point(" not in code
-    assert [e["label"] for e in data["events"]] == ["Clamp on", "Intake in", "Lift → 80°", "Intake off"], data["events"]
+    assert [e["label"] for e in data["events"]] == ["Clamp on", "Rotate on", "Lift → 80°", "Rotate off"], data["events"]
     assert len(data["samples"]) == len((tmp / "rec_001.csv").read_text().splitlines()) - 1
     headings = [s[6] for s in data["samples"]]
     assert max(headings) == 90.0 and min(headings) == 0.0  # The 90-degree right turn, unwrapped.
@@ -488,10 +487,9 @@ int main(int, char** argv) {
 
     # The generated function must compile against the names it uses.
     (tmp / "generated.cpp").write_text('''
-enum Unit { msec, pct }; enum Brake { hold, brake }; enum Direction { forward, reverse };
+enum Unit { msec }; enum Brake { hold };
 struct Chassis { void drive_distance(float, float) {} void turn_to_angle(float) {} void drive_stop(Brake) {} } chassis;
-struct Motor { void spin(Direction, double, Unit) {} void stop(Brake) {} } float_intake;
-struct Output { void set(bool) {} } Grab, Rotate, Flippy;
+struct Output { void set(bool) {} } Grab, Rotate;
 void wait(double, Unit) {}
 void dr4b_move_to(double, double = 100, bool = true) {}
 bool dr4b_wait_for(double, double = 3000) { return true; }
@@ -611,10 +609,8 @@ struct drive {
   void drive_stop(brakeType) { ++stops; }
 };
 struct motor {
-  int stops = 0;
   float voltage(voltageUnits) { return 0; }
   float current(currentUnits) { return 0; }
-  void stop(brakeType) { ++stops; }
 };
 struct output { bool value() { return false; } };
 struct sdcard {
@@ -633,8 +629,8 @@ using namespace vex;
 extern brain Brain;
 extern controller Controller;
 extern drive chassis;
-extern motor LF, RF, float_intake;
-extern output Grab, Rotate, Flippy;
+extern motor LF, RF;
+extern output Grab, Rotate;
 double dr4b_angle();
 void dr4b_hold();
 int32_t vexSerialReadChar(uint32_t channel);
@@ -651,8 +647,8 @@ double vex::now = 0;
 brain Brain;
 controller Controller;
 drive chassis;
-motor LF, RF, float_intake;
-output Grab, Rotate, Flippy;
+motor LF, RF;
+output Grab, Rotate;
 int lift_holds = 0;
 double dr4b_angle() { return 0; }
 void dr4b_hold() { ++lift_holds; }
@@ -669,7 +665,7 @@ void tick(double time, bool input = false, bool allowed = true) {
   const auto action = up_button.update(Controller.ButtonUp.pressing(), !recorder_counting_down(),
                                        allowed && recorder_can_send(), vex::timer::system());
   recorder_tick(allowed, true, input || action == pin_aim::UpAction::aim || Controller.ButtonUp.pressing(),
-                0, time, action == pin_aim::UpAction::send_run);
+                time, action == pin_aim::UpAction::send_run);
 }
 std::vector<int> times(const char* name) {
   std::istringstream csv(Brain.SDcard.files.at(name));
@@ -687,7 +683,7 @@ int main(int, char** argv) {
   tick(0);
   assert(recorder_counting_down() && strstr(recorder_status(), "in 3"));
   assert(strcmp(recorder_take_rumble(), ".") == 0 && !recorder_take_rumble());
-  assert(chassis.stops == 1 && float_intake.stops == 1 && lift_holds == 1);
+  assert(chassis.stops == 1 && lift_holds == 1);
   Controller.ButtonA.pressed = false;
   tick(10, true); // Early input cannot start the recording.
   tick(1000, true); assert(recorder_counting_down() && strstr(recorder_status(), "in 2"));
@@ -849,7 +845,7 @@ int main(int, char** argv) {
                          capture_output=True, text=True)
     assert got.returncode == 0, got
     rows = (tmp / "fw" / "rec_001.csv").read_text().splitlines()
-    assert rows[0].startswith("t_ms,x_in,") and rows[0].endswith(",flippy"), rows[0]
+    assert rows[0].startswith("t_ms,x_in,") and rows[0].endswith(",grab,rotate"), rows[0]
     assert len(rows) == 1 + 30, len(rows)  # The newest complete run: 300 ms at 10 ms.
 
     # Send the actual firmware's final run through a live USB substitute and receive its disk ACK.

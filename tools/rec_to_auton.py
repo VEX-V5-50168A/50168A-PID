@@ -7,7 +7,7 @@
 Prints one C++ function. --install writes that function into src/autons.cpp for the Override entry.
 
 How the run is cut into steps:
-  * Every action (pneumatics, intake, lift) and every change between driving forward and backward
+  * Every action (pneumatics and lift) and every change between driving forward and backward
     ends a drive, so the action happens at the place where you did it.
   * Between those places the driven path is reduced to as few points as possible while staying
     within --tolerance inches of where you actually drove. Each segment becomes a drive_distance(distance, heading).
@@ -235,20 +235,12 @@ def convert(rows, name, tolerance, source):
         actions.setdefault(index, []).append((code, comment, lift_end))
 
     first = rows[0]
-    for column, device in (("grab", "Grab"), ("rotate", "Rotate"), ("flippy", "Flippy")):
+    for column, device in (("grab", "Grab"), ("rotate", "Rotate")):
         if first[column]:
             add_action(0, f"{device}.set(true);", "already on when the run started")
         for i in range(1, run.n):
             if rows[i][column] != rows[i - 1][column]:
                 add_action(i, f"{device}.set({'true' if rows[i][column] else 'false'});")
-    for i in range(run.n):
-        now, before = rows[i]["intake_pct"], rows[i - 1]["intake_pct"] if i else 0
-        if now == before:
-            continue
-        if now == 0:
-            add_action(i, "float_intake.stop(brake);")
-        else:
-            add_action(i, f"float_intake.spin({'reverse' if now < 0 else 'forward'}, {abs(round(now))}, pct);")
     if run.lift[0] > LIFT_MIN_MOVE_DEG:
         add_action(0, f"dr4b_move_to({round(run.lift[0])});", "lift was already up when the run started")
     for a, b, target in run.lift_moves():
@@ -319,7 +311,7 @@ def convert(rows, name, tolerance, source):
         # A claw action just before restarting can look "moving" in a centered
         # window. Also inspect the preceding window so its dwell is not lost.
         before = run.index_at(run.t[index] - STILL_WINDOW_MS)
-        pneumatic = any(isinstance(code, str) and code.startswith(("Grab.set(", "Flippy.set(", "Rotate.set("))
+        pneumatic = any(isinstance(code, str) and code.startswith(("Grab.set(", "Rotate.set("))
                         for code, _, _ in here)
         if pneumatic and run.t[index] - run.t[before] >= STILL_WINDOW_MS:
             history = run.travel[before:index + 1]
@@ -357,7 +349,7 @@ def convert(rows, name, tolerance, source):
             following = [s for s in splits if s > index and s >= pause_from]
             resume = min(run.motion_resumes(pause_from), following[0] if following else run.n - 1)
             pause = run.t[resume] - run.t[pause_from]
-            if any(isinstance(code, str) and code.startswith(("Grab.set(", "Flippy.set(", "Rotate.set("))
+            if any(isinstance(code, str) and code.startswith(("Grab.set(", "Rotate.set("))
                    for code, _, _ in here):
                 pause = max(pause, 300)  # Mechanical dwell, not a sensor-confirmed completion.
             if pause >= MIN_WAIT_MS:

@@ -33,9 +33,7 @@ void override_R_auton() {
   chassis.drive_distance(11.9, 0);
   chassis.turn_to_angle(80);
   dr4b_move_to(59);
-  wait(250, msec); 
-  Flippy.set(true);
-  wait(250, msec);
+  wait(500, msec);
   dr4b_move_to(46, 100, false);
   chassis.drive_distance(12.6, 80);
   wait(80,msec);
@@ -56,9 +54,7 @@ void override_L_auton(){
   chassis.drive_distance(11.9, 0);
   chassis.turn_to_angle(-80);
   dr4b_move_to(59);
-  wait(250, msec); 
-  Flippy.set(true);
-  wait(250, msec);
+  wait(500, msec);
   dr4b_move_to(46, 100, false);
   chassis.drive_distance(12.6, -80);
   wait(80,msec);
@@ -90,9 +86,7 @@ void override_R_RED_auton(){
   chassis.drive_distance(11.9, 0);
   chassis.turn_to_angle(80);
   dr4b_move_to(59);
-  wait(250, msec); 
-  Flippy.set(true);
-  wait(250, msec);
+  wait(500, msec);
   dr4b_move_to(46, 100, false);
   chassis.drive_distance(12.6, 80);
   wait(80,msec);
@@ -117,9 +111,7 @@ void override_L_RED_auton(){
   chassis.drive_distance(11.9, 0);
   chassis.turn_to_angle(-80);
   dr4b_move_to(59);
-  wait(250, msec); 
-  Flippy.set(true);
-  wait(250, msec);
+  wait(500, msec);
   dr4b_move_to(46, 100, false);
   chassis.drive_distance(12.6, -80);
   wait(80,msec);
@@ -138,7 +130,6 @@ void L_left_AWP(){
   chassis.drive_stop(hold);
   Grab.set(true);
   wait(.5,sec);
-  float_intake.spin(reverse, 70,pct);
   chassis.turn_to_angle(90);
   chassis.drive_stop(hold);
   chassis.drive_distance(12, 90);
@@ -149,7 +140,6 @@ void L_left_AWP(){
   chassis.drive_distance(6, 180);
   chassis.drive_stop(hold);
   wait(1.2,sec);
-  float_intake.stop(brake);
   chassis.drive_distance(-4, 180);
   chassis.drive_stop(hold);
   chassis.turn_to_angle(-90);
@@ -167,13 +157,11 @@ void L_right_AWP(){
   chassis.drive_stop(hold);
   Grab.set(true);
   wait(.5,sec);
-  float_intake.spin(reverse, 70,pct);
   chassis.turn_to_angle(270);
   chassis.drive_stop(hold);
   chassis.drive_distance(12, 270);
   chassis.drive_stop(hold);
   wait(1.2,sec);
-  float_intake.stop(brake);
   chassis.turn_to_angle(90);
   chassis.drive_stop(hold);
   chassis.drive_distance(16, 90);
@@ -214,7 +202,6 @@ void skills_auton(){
   chassis.drive_stop(hold);
   chassis.turn_to_angle(0);//Turn to Left Top Stake
   chassis.drive_stop(hold);
-  float_intake.spin(reverse, 85,pct);
   chassis.drive_distance(53, 0);//Removes ringsin the way
   chassis.drive_stop(hold);
   wait(1,msec);
@@ -240,7 +227,6 @@ void skills_auton(){
   chassis.drive_distance(-18, 265);
   chassis.drive_stop(hold);
   Grab.set(false);
-  float_intake.stop(brake);
   chassis.drive_distance(10, 265);//End Left Top Stake
   chassis.drive_stop(hold);
   chassis.turn_to_angle(270);
@@ -284,13 +270,11 @@ void red_AWP(){
  chassis.drive_stop(hold);
  chassis.turn_to_angle(0);
  chassis.drive_stop(hold);
- float_intake.spin(forward,77,pct);
  chassis.drive_distance(26, 0);
  chassis.drive_stop(hold);
  wait(5,msec);
  chassis.turn_to_angle(65);
  chassis.drive_stop(hold);
- float_intake.stop(brake);
  Rotate.set(true);
  chassis.drive_distance(30, 65);
  chassis.drive_stop(hold);

@@ -6,7 +6,7 @@
 
 // The driver-control drive decision for one 10 ms loop, kept free of VEX calls
 // so the hand-offs between its parts can be tested (tests/check_control.py):
-//   1. Hard brake (Left held): forward and turn 0, skips the lift ramp.
+//   1. Hard brake (L2 held): forward and turn 0, skips the lift ramp.
 //   2. Otherwise the lift ramp eases the forward command with the lift raised.
 //   3. Anti-tip: takes over forward/back when the robot tips (early catch only
 //      with the lift raised and not braking); afterwards its correction fades
@@ -31,15 +31,31 @@ class DriveAssist {
     tilt_rate_.reset();
     ramp_.reset();
     last_ms_ = -1;
+    neutral_rearm_after_ms_ = 0;
+    previous_forward_ = 0;
+    was_neutral_ = true;
+    low_speed_stop_ = false;
   }
 
   // stick_forward_pct / stick_turn_pct: the driver's shaped stick.
   // tilt_ok: assist armed and IMU usable this loop; tilt_deg: nose up positive.
   DriveCommand step(float stick_forward_pct, float stick_turn_pct, bool hard_brake,
-                    float lift_fraction, bool tilt_ok, float tilt_deg, double now_ms) {
+                    float lift_fraction, bool tilt_ok, float tilt_deg, double now_ms,
+                    float measured_speed_pct = NAN) {
     DriveCommand out;
     const float dt_s = last_ms_ < 0 ? 0.0f : static_cast<float>((now_ms - last_ms_) / 1000.0);
     last_ms_ = now_ms;
+
+    const bool neutral = hard_brake || (stick_forward_pct == 0 && stick_turn_pct == 0);
+    if (!neutral) low_speed_stop_ = false;
+    else if (!was_neutral_) {
+      // Require both a small driver command and low measured wheel speed.
+      // Test/legacy callers without wheel feedback use the prior ramp output.
+      const float speed = std::isfinite(measured_speed_pct) ? std::fabs(measured_speed_pct) : std::fabs(ramp_.output());
+      low_speed_stop_ = std::fabs(previous_forward_) <= 25 && speed <= 25;
+    }
+    was_neutral_ = neutral;
+    previous_forward_ = stick_forward_pct;
 
     float forward = stick_forward_pct;
     float turn = stick_turn_pct;
@@ -55,7 +71,7 @@ class DriveAssist {
       was_active = anti_tip_.active();
       const float rate = tilt_rate_.update(tilt_deg, now_ms);
       float correction = 0;
-      if (anti_tip_.update(tilt_deg, rate, lift_fraction > 0 && !hard_brake, now_ms, correction)) {
+      if (anti_tip_.update(tilt_deg, rate, lift_fraction > 0 && !hard_brake && !low_speed_stop_ && now_ms >= neutral_rearm_after_ms_, now_ms, correction)) {
         forward = correction; // The assist owns forward/back; drive straight.
         turn = 0;
       } else if (hard_brake) {
@@ -69,6 +85,19 @@ class DriveAssist {
       tilt_rate_.reset();
     }
 
+    // At neutral, do not keep driving after the body has returned near level.
+    // A short early-catch inhibit prevents the normal rebound from restarting
+    // recovery; a real >= enter_deg tip can still trigger immediately.
+    const bool neutral_level = stick_forward_pct == 0 && stick_turn_pct == 0 &&
+        tilt_ok && std::isfinite(tilt_deg) && std::fabs(tilt_deg) < anti_tip::exit_deg;
+    if (neutral_level && !anti_tip_.active() &&
+        (was_active || anti_tip_.releasing() || now_ms < neutral_rearm_after_ms_)) {
+      if (was_active || anti_tip_.releasing()) neutral_rearm_after_ms_ = now_ms + 300;
+      anti_tip_.cancel_release();
+      ramp_.reset(0);
+      forward = 0;
+      turn = 0;
+    }
     const bool handed_back = was_active && !anti_tip_.active();
     if (anti_tip_.active() || hard_brake || handed_back) ramp_.reset(forward);
     out.forward_pct = forward;
@@ -86,4 +115,8 @@ class DriveAssist {
   TiltRate tilt_rate_;
   LiftRamp ramp_;
   double last_ms_ = -1;
+  double neutral_rearm_after_ms_ = 0;
+  float previous_forward_ = 0;
+  bool was_neutral_ = true;
+  bool low_speed_stop_ = false;
 };

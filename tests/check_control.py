@@ -203,6 +203,38 @@ int main() {
     for (int ms = 3010; ms <= 3100; ms += 10) throttle.update(sign * 15, ms);
     assert(throttle.update(sign * 15, 3110) == sign * 20); // Small input settles.
   }
+  // Low-speed braking rebound must not trigger a 60% predicted catch.
+  for (int direction : {-1, 1}) {
+    DriveAssist a;
+    for (int t=0;t<=500;t+=10) a.step(direction*20,0,false,1,true,0,t,20);
+    for (int t=510;t<=1500;t+=10) {
+      const float rocking = direction * ((t/30)%2 ? 7.5f : -7.5f);
+      const auto out = a.step(0,0,false,1,true,rocking,t,10);
+      assert(!out.assist_active);
+      assert(out.forward_pct * direction >= 0 && std::fabs(out.forward_pct) <= 20);
+      if (t>=700) assert(out.forward_pct==0);
+    }
+    // An actual severe fall still overrides the brake; no blanket lockout.
+    const auto fall = a.step(0,0,false,1,true,direction*18,1510,0);
+    assert(fall.assist_active && fall.forward_pct*direction < 0);
+  }
+
+  // Low-speed neutral recovery must not keep driving or retrigger on small rebound.
+  for (int side : {-1, 1}) {
+    DriveAssist a;
+    for (int t=0; t<=100; t+=10) a.step(15, 0, false, 0, true, 0, t);
+    assert(a.step(0, 0, false, 0, true, 0, 110).forward_pct == 0);
+    a.step(0, 0, false, 1, true, side*12, 120);
+    auto level = a.step(0, 0, false, 1, true, 0, 130);
+    assert(level.forward_pct == 0 && !level.still_moving);
+    for (int t=140; t<=350; t+=10) {
+      const float tilt = (t/10 % 2 ? -1 : 1) * 6.0f;
+      auto rebound = a.step(0, 0, false, 1, true, tilt, t);
+      assert(!rebound.assist_active && rebound.forward_pct == 0);
+    }
+    auto real_fall = a.step(0, 0, false, 1, true, 15, 360);
+    assert(real_fall.assist_active); // Do not suppress a real large tilt.
+  }
   // Anti-tip, static tilt (rate 0): quiet below enter_deg, drives toward the
   // fall, keeps correcting until below exit_deg, fades out, gives up after
   // 1.2 s but re-arms if the robot then really falls.
@@ -395,13 +427,13 @@ int main() {
     assert(!tip.update(3, 500, true, 10, pct));            // Other side, huge rate: hand back.
   }
   {
-    // 3. Hard brake during the fade cancels it: letting go of Left with the
+    // 3. Hard brake during the fade cancels it: letting go of L2 with the
     // stick centered must not resume the old correction.
     DriveAssist a;
     double t = 0;
     for (; t <= 300; t += 10) a.step(0, 0, false, 0, true, -12, t);
     const DriveCommand h = a.step(0, 0, false, 0, true, 0, t);
-    assert(h.forward_pct == 70 && h.still_moving);   // Handed back: fading, so no recording can be armed.
+    assert(h.forward_pct == 0 && !h.still_moving); // Neutral and level: no residual assist output.
     {
       DriveAssist f = a;                             // Same fade without the brake: "moving" until it ends.
       for (double u = t + 10; u <= t + 400; u += 10) {
@@ -619,13 +651,15 @@ int main() {
   PID timeout(100, 1, 0, 0, 0, 1, 100, 30);
   for (int i = 0; i < 4; ++i) timeout.compute(100);
   assert(timeout.is_settled()); // Timeout must exit even when the position error remains large.
-  // DR4B (bar degrees): R1 raises, L1 lowers, neither/both hold; slow near both ends; stop at the top.
+  // DR4B (bar degrees): manual R1 can pass the configured top at slow speed. Automatic and bench moves stop there.
   const Dr4bSettings lift = {100, 60, 100, 25, 15};
   assert(dr4b_driver_speed(false, false, 40, lift) == 0);
   assert(dr4b_driver_speed(true, true, 40, lift) == 0);
   assert(dr4b_driver_speed(true, false, 40, lift) == 100);
   assert(dr4b_driver_speed(true, false, 90, lift) == 25);   // Slowing for the top.
   assert(dr4b_driver_speed(true, false, 100, lift) == 0);   // At the top: up holds.
+  assert(dr4b_driver_speed(true, false, 100, lift, false) == 25);
+  assert(dr4b_driver_speed(true, false, 120, lift, false) == 25);
   assert(dr4b_driver_speed(false, true, 100, lift) == -60); // Down still works from the top.
   assert(dr4b_driver_speed(false, true, 40, lift) == -60);
   assert(dr4b_driver_speed(false, true, 10, lift) == -25);  // Slowing for the bottom.

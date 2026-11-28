@@ -137,7 +137,7 @@ struct Drive {
 extern Drive chassis;
 extern vex::brain Brain;
 extern vex::controller Controller;
-extern vex::motor float_intake, LF, LM, LB, RF, RM, RB;
+extern vex::motor LF, LM, LB, RF, RM, RB;
 void dr4b_hold();
 ''')
     (tmp / "check.cpp").write_text(r'''
@@ -162,7 +162,7 @@ double vex::now = 0;
 Drive chassis;
 vex::brain Brain;
 vex::controller Controller;
-vex::motor float_intake, LF, LM, LB, RF, RM, RB;
+vex::motor LF, LM, LB, RF, RM, RB;
 int lift_holds = 0;
 void dr4b_hold() { ++lift_holds; }
 bool usb_send_running = false;
@@ -364,7 +364,7 @@ int main() {
   assert(selection == calibration_selection_start && displays("Tap Start"));
   tap(brain_ui::action);
   // Enabling competition discards the session without stopping motors or drawing.
-  const int stops = chassis.stops, mechanism_stops = float_intake.stops + lift_holds;
+  const int stops = chassis.stops, prior_lift_holds = lift_holds;
   const int frames = Brain.Screen.frames;
   disabled = false;
   tick();
@@ -372,7 +372,7 @@ int main() {
   tap(brain_ui::tabs[1]);
   down(350, 210);
   assert(selection == calibration_selection_start && chassis.stops == stops && Brain.Screen.frames == frames);
-  assert(float_intake.stops + lift_holds == mechanism_stops);
+  assert(lift_holds == prior_lift_holds);
   disabled = true;
   tick(); tick(); // A press held across re-enable/disable must not trigger Start.
   assert(displays("Tap Start"));

@@ -195,7 +195,6 @@ int calibration_tick(int mode, bool allowed, bool imu_ready, brain_ui::Touch tou
     // Either no driver task is active or it has finished its last command and
     // acknowledged the pause. Never drive motors from the calibration screen.
     chassis.drive_stop(vex::coast);
-    float_intake.stop(vex::brake);
     dr4b_hold(); // Both DR4B motors brake so the lift stays (about) at its height.
     session.motion_ready = true;
     touch = {}; // A tap made while waiting cannot start the measurement.

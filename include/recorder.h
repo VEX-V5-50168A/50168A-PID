@@ -23,22 +23,21 @@ struct RecorderSample {
   float left_volt, right_volt; // Voltage at LF and RF.
   float left_amp, right_amp;   // Current at LF and RF. High current with little travel = pushing or stalled.
   float lift_deg;              // DR4B bar angle.
-  int intake_pct;              // Positive = L2 forward, negative = R2 reverse, 0 = stopped.
-  bool grab, rotate, flippy;   // Pneumatic states.
+  bool grab, rotate;           // Pneumatic states.
 };
 
 constexpr char recorder_csv_header[] =
     "t_ms,x_in,y_in,heading_deg,left_in,right_in,left_volt,right_volt,left_amp,right_amp,"
-    "lift_deg,intake_pct,grab,rotate,flippy\n";
+    "lift_deg,grab,rotate\n";
 
 // Writes one CSV row. Returns the number of characters written, or 0 if it does not fit.
 inline int recorder_csv_line(char* out, size_t size, const RecorderSample& s) {
-  const int n = snprintf(out, size, "%.0f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.1f,%d,%d,%d,%d\n",
+  const int n = snprintf(out, size, "%.0f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.1f,%d,%d\n",
       static_cast<double>(s.t_ms), static_cast<double>(s.x), static_cast<double>(s.y),
       static_cast<double>(s.heading), static_cast<double>(s.left_in), static_cast<double>(s.right_in),
       static_cast<double>(s.left_volt), static_cast<double>(s.right_volt),
       static_cast<double>(s.left_amp), static_cast<double>(s.right_amp),
-      static_cast<double>(s.lift_deg), s.intake_pct, s.grab ? 1 : 0, s.rotate ? 1 : 0, s.flippy ? 1 : 0);
+      static_cast<double>(s.lift_deg), s.grab ? 1 : 0, s.rotate ? 1 : 0);
   return n > 0 && static_cast<size_t>(n) < size ? n : 0;
 }
 
@@ -162,12 +161,11 @@ struct RecorderLogic {
 // Hardware side (src/recorder.cpp). Call recorder_tick() at the end of every driver loop.
 //   allowed:      false on a competition switch or field control, so a match can never be interrupted.
 //   driver_input: any stick outside its deadband or any action button held.
-//   intake_pct:   the intake command sent this loop.
 // Buttons: A starts a 3-second countdown, B stops (or cancels), holding and releasing Up sends the last run over USB.
 // The last run stays in memory until the next recording or until the program stops.
 // Returns true when it braked the drive itself (recording armed or finished,
 // which also pauses to save): the caller must restart its drive ramps from 0.
-bool recorder_tick(bool allowed, bool imu_ready, bool driver_input, int intake_pct, double now_ms, bool send_requested);
+bool recorder_tick(bool allowed, bool imu_ready, bool driver_input, double now_ms, bool send_requested);
 void recorder_cancel();              // Drop an armed or running recording, or stop a USB send.
 bool recorder_counting_down();       // Pause driver commands until the countdown ends.
 bool recorder_can_send();            // A completed run is available for USB transfer.

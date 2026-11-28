@@ -4,9 +4,7 @@
 using namespace vex;
 
 namespace {
-// Pneumatic states for double-click L1. Invert the corresponding value if the
-// valve/tubing moves that mechanism the other way on the physical robot.
-constexpr bool bottom_shortcut_flippy_retracted = false;
+// Valve state that opens the clamp when double-click L1 starts lowering the lift.
 constexpr bool bottom_shortcut_grab_open = false;
 
 // True after a move command. The next idle loop latches the hold once, at the
@@ -98,20 +96,18 @@ void dr4b_bench(int which, bool up, bool down) {
   moving = speed != 0;
 }
 
-void dr4b_driver(bool up, bool down) {
+void dr4b_driver(bool up, bool down, double vision_pct) {
   // timer::system() counts from program start, so presses from an earlier driver period still line up.
   const double now = timer::system();
   const Dr4bButtons::Command command = buttons.update(up, down, now, dr4b_settings);
   switch (command) {
-    // Both trips run through the same speed rules as holding the button (slow zone, top limit),
-    // so they stop where a held R1/L1 would; reaching the end holds the height.
+    // The automatic trips slow near the ends and hold at the configured top or the bottom stop.
     case Dr4bButtons::start_top:
     case Dr4bButtons::start_bottom:
       seeking_top = command == Dr4bButtons::start_top;
       seeking_bottom = !seeking_top;
       if (seeking_bottom) {
         // Set once when the shortcut starts, not on every lowering tick.
-        Flippy.set(bottom_shortcut_flippy_retracted);
         Grab.set(bottom_shortcut_grab_open);
       }
       seek_started_ms = now;
@@ -132,13 +128,20 @@ void dr4b_driver(bool up, bool down) {
     up = seeking_top;
     down = seeking_bottom;
   }
+  const bool vision = !seeking && !up && !down && vision_pct != 0;
+  if (vision) {
+    up = vision_pct > 0;
+    down = vision_pct < 0;
+  }
   if (!down) seated = false; // Lowering stopped: look for the stop again next time.
   if (seated) down = false;  // Still holding L1 on the stop: hold instead of pushing.
   if (!up) jammed = false;   // R1 released: the next press may try again.
   if (jammed) up = false;    // Still holding R1 after a jam: hold instead of pushing.
 
   const double angle = dr4b_angle();
-  const double speed = dr4b_driver_speed(up, down, angle, dr4b_settings);
+  const bool stop_at_top = seeking || vision; // A held R1 can continue past the configured top.
+  double speed = dr4b_driver_speed(up, down, angle, dr4b_settings, stop_at_top);
+  if (vision && std::fabs(speed) > std::fabs(vision_pct)) speed = vision_pct;
   if (bottom_finder.update(speed < 0, angle, dr4b_speed_pct(), now, dr4b_settings)) {
     dr4b_motors.setPosition(0, deg); // The lift is on its bottom stop: this is the true 0.
     seated = true;

@@ -5,7 +5,7 @@
 struct Dr4bSettings {
   double up_speed;      // Percent velocity while raising.
   double down_speed;    // Percent velocity while lowering (enter a positive number).
-  double top_deg;       // Highest allowed angle. 0 turns the top limit off until you measure it.
+  double top_deg;       // Top angle for slowdown, alerts, and automatic or bench stops. 0 disables it.
   double slow_speed;    // Percent velocity near the top and bottom, so the lift stops accurately.
   double slow_zone_deg; // How close to the top or bottom the slow speed starts.
 };
@@ -35,12 +35,13 @@ const double dr4b_jam_ms = 500;
 
 // Driver logic without hardware, so tests can check it on a computer.
 // Returns percent velocity: positive raises, negative lowers, 0 holds the current height.
-inline double dr4b_driver_speed(bool up, bool down, double angle_deg, const Dr4bSettings& s) {
+inline double dr4b_driver_speed(bool up, bool down, double angle_deg, const Dr4bSettings& s,
+                                bool stop_at_top = true) {
   if (up == down) return 0; // Neither or both buttons: hold.
   const double slow = s.slow_speed;
   if (up) {
     if (s.top_deg <= 0) return s.up_speed; // No top limit yet.
-    if (angle_deg >= s.top_deg) return 0;
+    if (stop_at_top && angle_deg >= s.top_deg) return 0;
     return angle_deg >= s.top_deg - s.slow_zone_deg && slow < s.up_speed ? slow : s.up_speed;
   }
   if (angle_deg <= -dr4b_seek_deg) return 0; // Never found the stop: something is wrong, so hold.
@@ -151,7 +152,7 @@ struct Dr4bTopAlert {
 };
 
 void dr4b_init();                     // Call once at startup with the lift fully down.
-void dr4b_driver(bool up, bool down); // Call every driver loop: up = R1, down = L1.
+void dr4b_driver(bool up, bool down, double vision_pct = 0); // Call every driver loop: up = R1, down = L1.
 void dr4b_hold();                     // Stop the lift: brake mid-air, coast on the bottom stop (also cancels an automatic move).
 double dr4b_angle();                  // Current bar angle in degrees.
 double dr4b_temperature();            // Hotter lift motor in deg C. V5 motors cut power from about 55 C.

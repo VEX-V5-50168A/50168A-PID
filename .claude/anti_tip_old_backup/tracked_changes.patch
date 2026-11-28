@@ -1,0 +1,211 @@
+diff --git a/README.md b/README.md
+index 5a66756..f465693 100644
+--- a/README.md
++++ b/README.md
+@@ -98,13 +98,11 @@ The six legacy High Stakes routines marked `HS` remain migration references and
+   `N` reports how many motor objects are actually present in each drive group; the intended count is `3/3`.
+   This exposes all six motors, including the middle motors, for comparing direction, load and thermal limits.
+ - Driver arcade keeps a 5% deadband. Throttle in `include/driver_throttle.h`
+-  rises continuously to 18% output at 15% stick, then to 100% at full stick,
++  rises continuously to 20% output at 15% stick, then to 100% at full stick,
+   giving small inputs more voltage to overcome drivetrain friction.
+-  Acceleration is limited to 250 output percentage points/second (0–100% in
+-  about 0.4 s); reducing throttle or releasing the stick reduces output immediately.
+-  Reversing first zeros the throttle, then ramps up in the opposite direction.
+-  Calibration and recording countdowns reset the ramp; delayed loops are capped
+-  at 20 ms of ramp progress. Turning retains `turn_curve = 0.70` in `main.cpp`.
++  Normal manual driving applies this response immediately, with no time-based startup ramp.
++  Reversing also applies the new stick command immediately. When Assist is ON, its separate
++  lift-dependent deceleration limits still apply; startup acceleration is immediate. Turning uses `turn_curve` in `main.cpp`.
+   Full stick keeps full output. Forward/reverse and left/right are symmetric.
+   Combined throttle/turn is scaled together to keep both sides within +/-12 V
+   without clipping away their steering ratio. Auton PID keeps its existing output behavior.
+@@ -458,3 +456,25 @@ Generated routes remain approximations: speed, total duration, curved paths and
+ 
+ The Brain menu selects exactly one routine: `Override R`, `Override L`, `Override R RED`, or `Override L RED`, in that order (indices 0–3). Default is `Override R`. Calibration and lift pages follow these four entries and do not run a route.
+ 
++
++### Manual anti-tip assist switch
++
++Brain home menu, upper right: **Assist OFF / Assist ON**. Every program restart defaults to OFF. Turn ON with sticks centered and the drive wheels stopped; IMU calibration must have succeeded. The menu is available while disabled or in standalone driver mode, so set it before enabling a field-controlled match. The controller's third line shows the selected state. This switch affects manual driving only; autonomous routes keep their existing behavior.
++
++Assistance limits braking voltage changes according to lift height, while startup and same-direction acceleration respond immediately and adds bounded PD tilt correction. It can move the robot briefly after releasing the stick and increases stopping distance. Recording/calibration pauses bypass assistance. An observed IMU fault during driver control switches assistance off. This does not guarantee recovery or prevent sideways tipping.
++
++Tune `include/anti_tip_config.h`: `use_roll` selects roll rather than pitch for sideways mounting; `forward_tip_sign` must make nose-down tilt positive. Start level and still for startup calibration. Confirm the IMU axis/sign with assistance OFF before low-speed testing. Gains are experimental (`kp=0.18`, `kd=0.025`, no integral); start with both zero to test slew limits, then small P/D values. Auto-tuning is not included.
++
++With Assist ON, reversing first ramps the previous drive voltage down to zero, then applies the new direction immediately. IMU tilt correction remains active during acceleration.
++
++### IMU-only manual assistance (updated)
++
++Assist now applies only IMU angle/rate PD correction. It no longer limits acceleration, braking, or reversal based on lift height. With level, steady attitude and centered sticks, the driver loop immediately commands `brake`; it does not keep driving forward through a voltage ramp. Significant tilt or rapid tilt change can still request bounded recovery voltage. The existing 2-degree angle deadband and 5-degree/second filtered rate deadband remain; rapid tipping may trigger correction before a large angle develops. Actual stopping distance still depends on speed, traction and inertia. This supersedes the earlier lift-dependent braking description.
++
++Assist now reads tilt rate directly from `Gyro.gyroRate(yaxis, dps)` for pitch or `xaxis` for roll, using the same `forward_tip_sign` as tilt. The rate still uses a 0.06 s low-pass filter and a 5 deg/s deadband; it is no longer obtained by differencing angles. Invalid rate readings disable assistance in the driver loop. Confirm axis and sign on the actual mounting before enabling.
++
++Manual neutral now uses `hold` with Assist either ON or OFF. The position is latched once when entering neutral, not refreshed every loop. Driver input or IMU correction releases the hold; recording stops also use hold. Calibration retains its explicit coast behavior. Holding resists wheel rotation but cannot prevent tire sliding and may increase motor heating under sustained pushing.
++
++### Current assist status
++
++Assist is selectable again through the Brain ON/OFF button and still starts OFF after a restart. Manual neutral and recording stops use `brake`. The reported forward tipping remains under investigation; IMU direction and correction gains have not been changed or validated on hardware.
+diff --git a/src/brain_menu.cpp b/src/brain_menu.cpp
+index 14f685f..ca35d66 100644
+--- a/src/brain_menu.cpp
++++ b/src/brain_menu.cpp
+@@ -4,8 +4,11 @@
+ #include "calibration.h"
+ #include "lift_page.h"
+ #include "recorder.h"
++#include "anti_tip.h"
++#include "anti_tip_config.h"
+ 
+ namespace {
++constexpr brain_ui::Rect assist_button{336, 4, 136, 40};
+ const char* const auton_names[] = {
+     "Override R", "Override L", "Override R RED", "Override L RED"
+ };
+@@ -54,6 +57,7 @@ void draw_menu(int selection, bool imu_ready) {
+   brain_ui::button(brain_ui::calibrate, "Calibrate", true, true);
+   brain_ui::button(brain_ui::next, "Next >");
+   brain_ui::button(brain_ui::lift_open, "DR4B Lift");
++  brain_ui::button(assist_button, !anti_tip_config::allow_enable ? "Assist LOCK" : (anti_tip_enabled() ? "Assist ON" : "Assist OFF"), anti_tip_ready(), anti_tip_enabled());
+   Brain.Screen.render();
+ }
+ } // namespace
+@@ -96,7 +100,14 @@ int brain_menu_tick(int selection, bool allowed, bool imu_ready, bool motors_ena
+   }
+ 
+   if (selection < calibration_selection_start) {
+-    if (touch.hits(brain_ui::calibrate)) {
++    if (touch.hits(assist_button)) {
++      // Enable only at rest; disabling is always available while this menu is allowed.
++      const bool stopped = abs(Controller.Axis3.value()) <= 5 && abs(Controller.Axis1.value()) <= 5 &&
++          fabs(LF.velocity(vex::rpm)) < 5 && fabs(RF.velocity(vex::rpm)) < 5;
++      if (anti_tip_enabled()) anti_tip_set_enabled(false);
++      else if (stopped) anti_tip_set_enabled(true);
++      touch = {};
++    } else if (touch.hits(brain_ui::calibrate)) {
+       selection = calibration_selection_start;
+       touch = {};
+     } else if (touch.hits(brain_ui::lift_open)) {
+diff --git a/src/main.cpp b/src/main.cpp
+index e79714f..d557414 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -4,6 +4,8 @@
+ #include "calibration.h"
+ #include "recorder.h"
+ #include "driver_throttle.h"
++#include "anti_tip.h"
++#include "anti_tip_math.h"
+ 
+ using namespace vex;
+ competition Competition;
+@@ -12,7 +14,7 @@ std::atomic<int> current_auton_selection{0};
+ bool imu_ready = false;
+ 
+ namespace {
+-constexpr float turn_curve = 0.2f;
++constexpr float turn_curve = 0.6f;
+ constexpr int intake_forward_speed_pct = 86;
+ constexpr int intake_l2_full_speed_pct = 100; // Same direction as R2, full speed.
+ constexpr int intake_down_reverse_speed_pct = 100; // Original L2 direction.
+@@ -55,6 +57,8 @@ struct ControllerFeedback {
+         Controller.Screen.print("Lift %4ld deg %3ldC ", lround(dr4b_angle()), lround(dr4b_temperature()));
+         last_row_was_recorder = false;
+       }
++      Controller.Screen.setCursor(3, 1);
++      Controller.Screen.print("Assist: %-12s", anti_tip_enabled() ? "ON" : "OFF");
+       next_screen_ms = now_ms + 100;
+     }
+     last_message_ms = now_ms;
+@@ -78,6 +82,7 @@ void pre_auton() {
+   }
+   imu_ready = chassis.Gyro.installed() && !chassis.Gyro.isCalibrating();
+   if (imu_ready) {
++    anti_tip_initialize();
+     Controller.rumble(". .");
+     wait(60, msec);
+   }
+@@ -118,11 +123,11 @@ void usercontrol() {
+   bool grab_was_pressed = Controller.ButtonX.pressing();
+   bool flippy_was_pressed = Controller.ButtonY.pressing();
+   timer driver_timer;
+-  DriverThrottle throttle;
+-  throttle.reset(driver_timer.time(msec));
++  AntiTipController tip_control;
+   ControllerFeedback feedback;
+   bool motors_stopped_for_calibration = false;
+   bool drive_brake_needs_reset = true;
++  bool drive_holding = false; // Latches the neutral stop command.
+ 
+   recorder_cancel();
+   dr4b_hold();
+@@ -131,7 +136,8 @@ void usercontrol() {
+ 
+     calibration_driver_running = true;
+     if (calibration_active.load()) {
+-      throttle.reset(driver_timer.time(msec));
++      drive_holding = false;
++      tip_control.reset();
+ 
+       if (!motors_stopped_for_calibration) {
+         stop_robot(coast);
+@@ -150,6 +156,7 @@ void usercontrol() {
+     motors_stopped_for_calibration = false;
+     if (drive_brake_needs_reset) {
+       chassis.drive_stop(brake);
++      drive_holding = true;
+       drive_brake_needs_reset = false;
+     }
+ 
+@@ -195,13 +202,33 @@ void usercontrol() {
+       } else {
+         float_intake.stop(brake);
+       }
+-      const float forward_pct = throttle.update(Controller.Axis3.value(), driver_timer.time(msec));
++      const float forward_pct = DriverThrottle::target(Controller.Axis3.value());
+       const float turn_pct = joystick_curve(Controller.Axis1.value(), turn_curve);
+       float left_voltage, right_voltage;
+       arcade_voltage_mix(forward_pct, turn_pct, left_voltage, right_voltage);
+-      chassis.drive_with_voltage(left_voltage, right_voltage);
++      if (anti_tip_enabled() && Competition.isEnabled()) {
++        const float tilt = anti_tip_tilt();
++        const float tilt_rate = anti_tip_rate();
++        if (std::isfinite(tilt) && std::isfinite(tilt_rate)) {
++          tip_control.update(left_voltage, right_voltage, tilt, tilt_rate, driver_timer.time(msec));
++        } else {
++          anti_tip_set_enabled(false);
++          tip_control.reset();
++        }
++      } else {
++        if (!anti_tip_ready()) anti_tip_set_enabled(false);
++        tip_control.reset();
++      }
++      if (left_voltage == 0 && right_voltage == 0) {
++        if (!drive_holding) chassis.drive_stop(brake); // No active position holding while parked.
++        drive_holding = true;
++      } else {
++        drive_holding = false; // Driver input or IMU correction takes over immediately.
++        chassis.drive_with_voltage(left_voltage, right_voltage);
++      }
+     } else {
+-      throttle.reset(driver_timer.time(msec));
++      drive_holding = false;
++      tip_control.reset();
+     }
+ 
+     const double now = driver_timer.time(msec);
+diff --git a/src/robot-config.cpp b/src/robot-config.cpp
+index 14b0da2..8159ca6 100644
+--- a/src/robot-config.cpp
++++ b/src/robot-config.cpp
+@@ -18,8 +18,8 @@ motor float_intake(PORT9, ratio6_1, true);
+ // DR4B lift: two motors, mounted mirrored on the left and right, so their directions are opposite.
+ // Both must raise the lift on R1, or they fight each other. Test each one alone first.
+ // Power on with the lift fully down.
+-motor rotation_bar(PORT1, ratio18_1, false);
+-motor rotation_bar2(PORT2, ratio18_1, true);
++motor rotation_bar(PORT1, ratio18_1, true);
++motor rotation_bar2(PORT2, ratio18_1, false);
+ motor_group dr4b_motors(rotation_bar, rotation_bar2); // Every lift command goes to both motors.
+ 
+ // DR4B gearing: a 16-tooth gear on each motor drives a 60-tooth gear on the bar, so a motor turns

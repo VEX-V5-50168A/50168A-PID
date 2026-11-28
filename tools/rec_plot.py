@@ -5,7 +5,7 @@
 
 Writes recordings/rec_001.html next to the CSV and prints its path (--open also opens it). The page shows:
   * a map of the path the robot drove, seen from above, with the start pose at (0, 0) facing up,
-    forward and backward driving in different colors, and every action (clamp, pistons, intake, lift)
+    forward and backward driving in different colors, and every action (clamp, rotate, lift)
     marked where it happened;
   * the points tools/rec_to_auton.py would turn into drive_distance() lines, numbered in order,
     so you can see how the replay will simplify the path;
@@ -31,18 +31,13 @@ ROBOT_SIZE_IN = 18  # Largest legal robot footprint; drawn as the robot's outlin
 def events(run, rows):
     """Actions in time order: (sample index, short label, kind)."""
     found = []
-    names = {"grab": "Clamp", "rotate": "Rotate", "flippy": "Flip"}
+    names = {"grab": "Clamp", "rotate": "Rotate"}
     for column, name in names.items():
         if rows[0][column]:
             found.append((0, f"{name} on", "piston"))
         for i in range(1, run.n):
             if rows[i][column] != rows[i - 1][column]:
                 found.append((i, f"{name} {'on' if rows[i][column] else 'off'}", "piston"))
-    for i in range(run.n):
-        now, before = rows[i]["intake_pct"], rows[i - 1]["intake_pct"] if i else 0
-        if now != before:
-            label = "Intake off" if now == 0 else f"Intake {'in' if now < 0 else 'out'}"
-            found.append((i, label, "intake"))
     if run.lift[0] > rec_to_auton.LIFT_MIN_MOVE_DEG:
         found.append((0, f"Lift at {round(run.lift[0])}°", "lift"))
     for start, _, target in run.lift_moves():

@@ -134,8 +134,7 @@ void drive_with_slip(enum drive_setup mode, int direction, bool explicit_heading
   assert(chassis.R_ForwardTracker.reads > 0);
 }
 int main() {
-  // Unused encoder objects must not reconfigure any pneumatic ports, including
-  // C/D: the robot uses smart Rotation Sensors and has a digital output on C.
+  // Smart tracker modes must leave the three-wire ports available for pneumatics.
   assert(vex::encoder_constructions == 0 && vex::encoder_pin_mask == 0);
   for (auto mode : {ZERO_TRACKER_NO_ODOM, ZERO_TRACKER_ODOM,
                     TANK_ONE_FORWARD_ROTATION, TANK_ONE_SIDEWAYS_ROTATION,

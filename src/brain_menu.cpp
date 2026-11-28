@@ -100,7 +100,7 @@ int brain_menu_tick(int selection, bool allowed, bool imu_ready, bool motors_ena
   }
 
   if (selection < calibration_selection_start) state.last_auton = selection;
-  // X/Y control pneumatics while driving. Consume edges above, but only navigate while disabled.
+  // Consume button edges above so a held button cannot navigate when the robot is disabled.
   if (!motors_enabled && next_edge != previous_edge) {
     const int count = calibration_selection_start + 3;
     selection = (selection + (next_edge ? 1 : count - 1)) % count;

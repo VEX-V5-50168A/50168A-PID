@@ -15,7 +15,6 @@ motor LB(PORT12, ratio6_1, true);
 motor RF(PORT16, ratio6_1, false);
 motor RM(PORT15, ratio18_1, false);
 motor RB(PORT11, ratio6_1, false);
-motor float_intake(PORT9, ratio6_1, true);
 // DR4B lift: two motors, mounted mirrored on the left and right, so their directions are opposite.
 // Both must raise the lift on R1, or they fight each other. Test each one alone first.
 // Power on with the lift fully down.
@@ -39,12 +38,10 @@ const Dr4bSettings dr4b_settings = {
          // Raise it if the lift still overshoots; lower it if the ends feel sluggish.
 };
 
-// Pneumatics: A grabs (X toggle); B moves forward/back (Right=true, Left=false); C flips (Y toggle).
+// Three-wire A controls the clamp and B moves the claw forward/back.
 // Check the valve/tubing direction on the robot to confirm true extends the B mechanism.
 digital_out Grab(Brain.ThreeWirePort.A);
-
 digital_out Rotate(Brain.ThreeWirePort.B);
-digital_out Flippy(Brain.ThreeWirePort.C);
 
 // Replace these with repeated, physically measured calibration results.
 const CalibrationConfig calibration_config = {

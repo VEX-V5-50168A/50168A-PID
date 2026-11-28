@@ -4,12 +4,13 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 import rec_to_auton as rec
+import rec_plot
 
 
 def row(t, lift=0, heading=0, travel=0, grab=0):
     return dict(t_ms=t, x_in=0, y_in=travel, heading_deg=heading,
                 left_in=travel, right_in=travel, lift_deg=lift,
-                intake_pct=0, grab=grab, rotate=0, flippy=0)
+                grab=grab, rotate=0)
 
 # Inject detected lift spans to exercise scheduling independently of segmentation.
 from unittest.mock import patch
@@ -34,4 +35,15 @@ code = rec.convert(rows, 'test', 1.5, 'claw.csv')
 release = code.index('Grab.set(false)')
 assert 'chassis.drive_stop(hold);' in code[:release], code
 assert 'wait(300, msec);' in code[release:], code
-print('PASS: pending lift completion/timeout guards, turn overlap, final lift wait, stopped claw dwell')
+
+# Archived recordings can include removed mechanisms. Their transitions must not split
+# a drive or appear in the generated code or action plot for the current robot.
+for sample in rows:
+    sample['rotate'] = int(500 <= sample['t_ms'] < 1000)
+legacy = [dict(sample, flippy=int(sample['t_ms'] < 300), intake_pct=86 if sample['t_ms'] < 700 else 0)
+          for sample in rows]
+code = rec.convert(rows, 'test', 1.5, 'claw.csv')
+assert 'Rotate.set(true)' in code and 'Rotate.set(false)' in code, code
+assert rec.convert(legacy, 'test', 1.5, 'claw.csv') == code
+assert rec_plot.events(rec.Run(legacy), legacy) == rec_plot.events(rec.Run(rows), rows)
+print('PASS: pending lift completion/timeout guards, turn overlap, final lift wait, stopped claw dwell, legacy mechanism data')
