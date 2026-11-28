@@ -36,9 +36,15 @@ class UpButton {
   uint32_t pressed_ms_ = 0;
 };
 
+struct GripOffset {
+  bool visible;
+  int x, y; // Pixels from the calibrated claw sight, positive right and down.
+};
+
 struct Steering {
   float turn_pct;
   const char* status; // Null when the driver owns steering.
+  GripOffset offset;
 };
 
 void poll_camera(bool up_down); // Called by main(), outside the driver loop.

@@ -79,10 +79,14 @@ struct ControllerFeedback {
   char shown_recorder_status[24] = "";
   bool last_row_was_recorder = false;
 
-  void print_drive_status(const char* drive_status) {
+  void print_drive_status(const char* drive_status, pin_aim::GripOffset grip) {
     char row[32];
-    snprintf(row, sizeof(row), "%s %ldd %ldC", drive_status,
-        lround(dr4b_angle()), lround(dr4b_temperature()));
+    if (grip.visible) {
+      snprintf(row, sizeof(row), "%s %+d,%+d", drive_status, grip.x, grip.y);
+    } else {
+      snprintf(row, sizeof(row), "%s %ldd %ldC", drive_status,
+          lround(dr4b_angle()), lround(dr4b_temperature()));
+    }
     Controller.Screen.setCursor(1, 1);
     Controller.Screen.print("%-19.19s", row);
     shown_drive_status = drive_status;
@@ -90,13 +94,14 @@ struct ControllerFeedback {
     next_row_is_tip = true;
   }
 
-  void update(double now_ms, const TipReadout& tip, const char* drive_status) {
+  void update(double now_ms, const TipReadout& tip, const char* drive_status,
+              pin_aim::GripOffset grip = {}) {
     if (top_alert.update(dr4b_angle(), dr4b_settings)) top_rumble_pending = true;
     if (now_ms - last_message_ms < 60) return;
 
     // Report a drive state change at the next controller update, ahead of periodic text.
     if (strcmp(shown_drive_status, drive_status) != 0) {
-      print_drive_status(drive_status);
+      print_drive_status(drive_status, grip);
       next_screen_ms = now_ms + 100;
     } else if (top_rumble_pending) {
       Controller.rumble(".");
@@ -128,7 +133,7 @@ struct ControllerFeedback {
         last_row_was_recorder = false;
         next_row_is_tip = false;
       } else {
-        print_drive_status(drive_status);
+        print_drive_status(drive_status, grip);
       }
       next_screen_ms = now_ms + 100;
     }
@@ -282,6 +287,7 @@ void usercontrol() {
 
     int intake_pct = 0;
     bool hard_braking = false;
+    pin_aim::GripOffset grip{};
     const char* drive_status = "BRAKE REC"; // The recorder holds the brake during countdown.
     if (!counting_down) {
       if (Controller.ButtonDown.pressing()) {
@@ -336,7 +342,10 @@ void usercontrol() {
         chassis.drive_with_voltage(left_voltage, right_voltage);
         drive_status = drive.assist_active ? "TIP ASSIST" : "DRIVE";
       }
-      if (steer.status && !drive.assist_active) drive_status = steer.status;
+      if (steer.status && !drive.assist_active) {
+        drive_status = steer.status;
+        grip = steer.offset;
+      }
     } else {
       drive_holding = false;
       drive_assist.reset();
@@ -359,7 +368,10 @@ void usercontrol() {
       drive_sync.reset();
       drive_still_moving = false;
       drive_holding = true;
-      if (!hard_braking) drive_status = "BRAKE REC";
+      if (!hard_braking) {
+        drive_status = "BRAKE REC";
+        grip = {};
+      }
     }
 
     if (!hard_braking) {
@@ -370,7 +382,7 @@ void usercontrol() {
       feedback.brake_rumble_pending = true;
       brake_stop_announced = true;
     }
-    feedback.update(driver_timer.time(msec), tip_readout, drive_status);
+    feedback.update(driver_timer.time(msec), tip_readout, drive_status, grip);
 
     const double remaining_ms = recorder_period_ms - (driver_timer.time(msec) - loop_started_ms);
     wait(remaining_ms > 0 ? remaining_ms : 1, msec);

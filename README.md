@@ -107,7 +107,7 @@ The six legacy High Stakes routines marked `HS` remain migration references and 
   Combined throttle/turn is scaled together to keep both sides within +/-12 V
   without clipping away their steering ratio. Auton PID keeps its existing output behavior.
 - X toggles the clamp on three-wire A. Holding X toggles only once.
-- Hold **Up** to aim at a Pin. In a match, during a recording or with no completed run in memory, aiming activates on press. When a completed run is available for USB transfer in standalone driving, tap **Up** to send it or hold it for 0.25 seconds to aim.
+- Hold **Up** to aim the claw at a single Pin or the junction of a Cup and Pin. In a match, during a recording or with no completed run in memory, aiming activates on press. When a completed run is available for USB transfer in standalone driving, tap **Up** to send it or hold it for 0.25 seconds to aim.
 - Y toggles the claw flip on three-wire C. Holding Y toggles only once.
 - Right moves the claw forward on three-wire B (writes true). Left no longer retracts it: Left is now the
   hard brake (see "Anti-tip driver assist"). Confirm the valve/tubing direction
@@ -127,14 +127,23 @@ The six legacy High Stakes routines marked `HS` remain migration references and 
 - The controller screen shows the DR4B angle (`Lift ... deg`), and the controller buzzes once when the lift
   reaches its top limit.
 
-### Try Pin aiming on the robot
+### Test and calibrate the claw camera
 
-1. Connect the AI Vision Sensor to Smart Port 7. In VEXcode V5, open the AI Vision Utility, turn on **AI Classification**, select **V5RC Override**, and confirm you can see a labeled Pin in the preview. VS Code uses the model already selected on the sensor. [VEX setup guide](https://kb.vex.com/hc/en-us/articles/30323344407060-Using-AI-Classifications-with-the-AI-Vision-Sensor)
-2. Face the camera forward and upright on a bracket that stays fixed when the claw flips. Put the lift at pickup height and center a real Pin in the open claw. Use its reported `centerX` for `aim_x_px` in `src/pin_aim.cpp`. The starting value is 160 pixels. Build the project and select a free Brain slot for the trial.
-3. Put a Pin a little right of the claw and hold **Up** with both sticks centered. Look for `AIM RIGHT` and a small right turn. Repeat on the left. `AIM CENTER` means the Pin is within the horizontal deadband. Use the left stick to approach and **X** to close the claw.
-4. Place a Cup next to the Pin and try both offsets again. The assist selects the confident Pin closest to the claw's sight line, using the larger image when positions tie. Release **Up** or move the right stick to take over. `AIM NO CAM` means the sensor is disconnected, `AIM NO PIN` means no Pin qualified, and `AIM WAIT` means the latest sample expired. Each of these states commands zero automatic turn.
+**Live preview on a Mac.** Plug a USB-C data cable directly from the AI Vision Sensor into the Mac. In VEXcode V5, a temporary project is enough. Open **Devices → Add a Device → AI Vision → Port 7 → Configure**. Enable **AI Classification**, select **V5RC Override**, and watch the boxes as you move the pieces. Look at the centers, widths, heights and confidence scores for a single Pin, an assembled Cup and Pin, and the same two pieces placed beside each other. For the assembled case, check whether the camera can see both objects from the claw's approach angle. Select **Close → Done** to save the configuration. If the Mac app shows a black preview, enable **System Settings → Privacy & Security → Camera → VEXcode V5** and restart it. [VEX connection guide](https://kb.vex.com/hc/en-us/articles/24065940132756-Connect-the-AI-Vision-Sensor-to-App-based-VEXcode-V5) · [macOS camera permission](https://kb.vex.com/hc/en-us/articles/26884355215636-Allow-Camera-Permissions-for-AI-Vision-Sensor-on-macOS-in-App-based-VEXcode-V5)
 
-The trial starts at 65% minimum confidence, an 8-pixel deadband and a 20% steering cap. Tune these in `src/pin_aim.cpp` after checking the sight line. The main task samples the camera at most every 50 ms. The driver task drops samples older than 150 ms. Autonomous routes use their existing PID commands.
+**Robot trial.** Move the sensor connection to Smart Port 7 on the Brain and run the feature build. Mount the camera upright in its normal pickup orientation. Hold **Up** and center the right stick to read the program's chosen grip on the controller. For stationary calibration, support the drivetrain with the wheels clear of the floor.
+
+| Controller | Grab point | Calibration in `src/pin_aim.cpp` |
+| --- | --- | --- |
+| `PIN` | Center of the single Pin's detection box, initially aiming for its middle | `single_pin_sight` |
+| `C+P` | Center of the Cup opening on the side where the Pin emerges | `cup_rim_sight` |
+| `AIM CHECK` | The boxes have an unclear joint, a weak nearby detection, or competing partners | Automatic turn pauses |
+
+1. Place a single Pin at the depth and height where the open jaws actually grip it. Hold **Up** and read the two signed offsets on the controller. They are pixels from the selected sight, positive right and down. Both sights start at `{160, 120}`. For example, `PIN X OK +4,+22` with the Pin correctly positioned gives `single_pin_sight{164, 142}`.
+2. Repeat with an assembled piece. Put the **Cup lip where the Pin emerges** between the jaws, read the offsets after `C+P` appears, and add them to `cup_rim_sight`. Rebuild with the two measured sights. Test each piece to the left, right and on the sight line. `X OK` means horizontal error is within 8 pixels. The second number lets the driver judge vertical alignment at the calibrated pickup pose. The driver controls approach, lift and **X** to close.
+3. Set a Cup beside the Pin and repeat. A clearly separate Cup should leave the Pin selected. The program estimates the lip from the Cup and Pin centers and the projected size of the Cup. It needs a visible Pin protruding from a single matching Cup and two consistent samples before steering. An end-on view, occlusion or overlapping objects at different depths can defeat that estimate. Use the right stick or release **Up** to take over.
+
+The camera task samples at intervals of at least 50 ms. A selected object needs a score of at least 65%; nearby detections scoring 40–64% can flag an uncertain grip. `AIM WAIT` covers a new target or a sample older than 150 ms. `AIM NO CAM` and `AIM NO PIN` mean the camera is disconnected or no qualifying Pin is visible. Each of those states commands zero automatic turn. The steering cap is 20%.
 
 ## DR4B lift
 
