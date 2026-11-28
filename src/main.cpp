@@ -51,6 +51,19 @@ bool drive_sync_sensors_ok() {
   return LF.installed() && LB.installed() && RF.installed() && RB.installed();
 }
 
+float drive_speed_pct() {
+  if (!drive_sync_sensors_ok()) return NAN;
+  // Front/rear blue motors: 600 RPM = 100%. Magnitudes cannot cancel when
+  // turning. Missing or invalid feedback must not suppress an early catch.
+  const double speeds[] = {LF.velocity(rpm), LB.velocity(rpm), RF.velocity(rpm), RB.velocity(rpm)};
+  double fastest = 0;
+  for (double speed : speeds) {
+    if (!std::isfinite(speed)) return NAN;
+    fastest = std::max(fastest, std::fabs(speed));
+  }
+  return static_cast<float>(fastest / 6.0);
+}
+
 void stop_robot(brakeType drive_brake_mode) {
   chassis.drive_stop(drive_brake_mode);
   dr4b_hold();
@@ -314,13 +327,7 @@ void usercontrol() {
       const DriveCommand drive = drive_assist.step(
           DriverThrottle::target(Controller.Axis3.value()), steer.turn_pct, hard_brake,
           lift_ramp_fraction(static_cast<float>(dr4b_angle()), lift_top_deg),
-          anti_tip_armed && imu_ok, tilt, driver_timer.time(msec),
-          // Front/rear blue motors: 600 RPM = 100%; use maximum magnitude so
-          // spinning/turning wheels cannot cancel each other in the average.
-          (LF.installed() && LB.installed() && RF.installed() && RB.installed())
-              ? std::max(std::max(std::fabs(LF.velocity(rpm)), std::fabs(LB.velocity(rpm))),
-                         std::max(std::fabs(RF.velocity(rpm)), std::fabs(RB.velocity(rpm)))) / 6.0f
-              : 100.0f);
+          anti_tip_armed && imu_ok, tilt, driver_timer.time(msec), drive_speed_pct());
       drive_still_moving = drive.still_moving;
       dr4b_driver(lift_up, lift_down, drive.assist_active ? 0 : steer.lift_pct);
       if (drive.assist_started) {

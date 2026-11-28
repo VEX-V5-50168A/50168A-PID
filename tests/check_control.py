@@ -219,6 +219,38 @@ int main() {
     assert(fall.assist_active && fall.forward_pct*direction < 0);
   }
 
+  // Suppress only confirmed low-speed stops, including the threshold itself.
+  // A small stick with fast wheels, a large command, or unknown wheel speed
+  // must retain the early catch. Exercise forward and backward motion.
+  struct StopCase { float command, speed; bool suppress; };
+  const StopCase stops[] = {
+      {25, 25, true}, {25.1f, 20, false}, {20, 25.1f, false},
+      {20, NAN, false}, {20, INFINITY, false}};
+  for (int direction : {-1, 1}) {
+    for (const auto& stop : stops) {
+      DriveAssist a;
+      for (int t = 0; t <= 500; t += 10) {
+        a.step(direction * stop.command, 0, false, 1, true, 0, t, direction * stop.speed);
+      }
+      assert(!a.step(0, 0, false, 1, true, direction * 5, 510, direction * stop.speed).assist_active);
+      const auto out = a.step(0, 0, false, 1, true, direction * 6.5f, 520, direction * stop.speed);
+      assert(out.assist_active == !stop.suppress);
+    }
+    // L2 at low speed, then released with sticks centered: rebound must not
+    // restart the wheels. New driving input must restore early protection.
+    DriveAssist a;
+    for (int t = 0; t <= 500; t += 10) a.step(direction * 20, 0, false, 1, true, 0, t, 20);
+    const auto brake = a.step(direction * 20, 0, true, 1, true, 5, 510, 10);
+    assert(brake.forward_pct == 0 && !brake.assist_active);
+    for (int t = 520; t <= 1000; t += 10) {
+      const auto stopped = a.step(0, 0, false, 1, true, t % 30 ? 7.5f : -7.5f, t, 0);
+      assert(!stopped.assist_active && stopped.forward_pct == 0 && !stopped.still_moving);
+    }
+    for (int t = 1010; t <= 1200; t += 10) a.step(direction * 20, 0, false, 1, true, 0, t, 20);
+    a.step(direction * 20, 0, false, 1, true, direction * 5, 1210, 20);
+    assert(a.step(direction * 20, 0, false, 1, true, direction * 6.5f, 1220, 20).assist_started);
+  }
+
   // Low-speed neutral recovery must not keep driving or retrigger on small rebound.
   for (int side : {-1, 1}) {
     DriveAssist a;
@@ -495,7 +527,7 @@ int main() {
     // 6. Ramp re-anchoring and reset with the lift raised. a) Releasing the hard
     // brake with the stick still held restarts from 0, not the pre-brake speed.
     // b) After a pause (reset), no launch on the first loop. c) After a long
-    // correction hands back, the drive eases down from the correction.
+    // correction, neutral/level stops immediately; held input keeps its fade.
     DriveAssist a;
     double t = 0;
     for (int i = 0; i < 60; ++i, t += 10) a.step(100, 0, false, 1, true, 0, t);
@@ -505,12 +537,17 @@ int main() {
     a.reset();
     assert(a.step(100, 0, false, 1, true, 0, t += 2000).forward_pct == 0);
     assert(a.step(100, 0, false, 1, true, 0, t += 10).forward_pct == 2);
-    DriveAssist b;
-    for (t = 0; t <= 300; t += 10) assert(b.step(0, 0, false, 1, true, -12, t).forward_pct == 70);
-    assert(!b.step(0, 0, false, 1, true, 0, t).assist_active);
-    float f = 0;
-    for (int i = 0; i < 20; ++i) f = b.step(0, 0, false, 1, true, 0, t += 10).forward_pct;
-    assert(f > 70 * 0.5f + 10);
+    for (float stick : {0.f, 20.f}) {
+      DriveAssist b;
+      for (t = 0; t <= 300; t += 10) assert(b.step(stick, 0, false, 1, true, -12, t).forward_pct == 70);
+      const auto level = b.step(stick, 0, false, 1, true, 0, t);
+      assert(!level.assist_active);
+      if (stick == 0) assert(level.forward_pct == 0 && !level.still_moving);
+      float f = 0;
+      for (int i = 0; i < 20; ++i) f = b.step(stick, 0, false, 1, true, 0, t += 10).forward_pct;
+      if (stick == 0) assert(f == 0);
+      else assert(f > 70 * 0.5f + 10);
+    }
   }
   {
     // 7. A very short early catch with the lift raised: after hand-back the

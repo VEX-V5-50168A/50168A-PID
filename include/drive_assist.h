@@ -4,13 +4,18 @@
 #include "anti_tip.h"
 #include "driver_throttle.h"
 
+namespace drive_assist {
+constexpr float low_speed_stop_pct = 25.0f; // Both shaped forward command and wheel speed.
+constexpr double neutral_rearm_ms = 300;
+}
+
 // The driver-control drive decision for one 10 ms loop, kept free of VEX calls
 // so the hand-offs between its parts can be tested (tests/check_control.py):
 //   1. Hard brake (L2 held): forward and turn 0, skips the lift ramp.
 //   2. Otherwise the lift ramp eases the forward command with the lift raised.
 //   3. Anti-tip: takes over forward/back when the robot tips (early catch only
-//      with the lift raised and not braking); afterwards its correction fades
-//      out, unless the hard brake cancels the fade.
+//      with the lift raised, outside hard brakes and low-speed neutral stops);
+//      afterwards its correction fades until braking or neutral/level cancels it.
 //   4. The lift ramp is re-anchored to an assist correction, to the brake, or
 //      once on the hand-back loop to the fade's (scaled) start, never to the
 //      fade after that (the fade must not become its own target).
@@ -39,6 +44,8 @@ class DriveAssist {
 
   // stick_forward_pct / stick_turn_pct: the driver's shaped stick.
   // tilt_ok: assist armed and IMU usable this loop; tilt_deg: nose up positive.
+  // measured_speed_pct: maximum absolute wheel speed, normalized to motor RPM.
+  // Missing/invalid feedback cannot establish a low-speed stop.
   DriveCommand step(float stick_forward_pct, float stick_turn_pct, bool hard_brake,
                     float lift_fraction, bool tilt_ok, float tilt_deg, double now_ms,
                     float measured_speed_pct = NAN) {
@@ -47,12 +54,16 @@ class DriveAssist {
     last_ms_ = now_ms;
 
     const bool neutral = hard_brake || (stick_forward_pct == 0 && stick_turn_pct == 0);
-    if (!neutral) low_speed_stop_ = false;
-    else if (!was_neutral_) {
+    if (!neutral) {
+      low_speed_stop_ = false;
+      neutral_rearm_after_ms_ = 0;
+    } else if (!was_neutral_) {
       // Require both a small driver command and low measured wheel speed.
-      // Test/legacy callers without wheel feedback use the prior ramp output.
-      const float speed = std::isfinite(measured_speed_pct) ? std::fabs(measured_speed_pct) : std::fabs(ramp_.output());
-      low_speed_stop_ = std::fabs(previous_forward_) <= 25 && speed <= 25;
+      // Latch until driving resumes: waiting out a timer must not turn a
+      // lingering mechanical rebound into another full-power correction.
+      low_speed_stop_ = std::isfinite(measured_speed_pct) &&
+          std::fabs(previous_forward_) <= drive_assist::low_speed_stop_pct &&
+          std::fabs(measured_speed_pct) <= drive_assist::low_speed_stop_pct;
     }
     was_neutral_ = neutral;
     previous_forward_ = stick_forward_pct;
@@ -71,7 +82,9 @@ class DriveAssist {
       was_active = anti_tip_.active();
       const float rate = tilt_rate_.update(tilt_deg, now_ms);
       float correction = 0;
-      if (anti_tip_.update(tilt_deg, rate, lift_fraction > 0 && !hard_brake && !low_speed_stop_ && now_ms >= neutral_rearm_after_ms_, now_ms, correction)) {
+      const bool early_ok = lift_fraction > 0 && !hard_brake && !low_speed_stop_ &&
+          now_ms >= neutral_rearm_after_ms_;
+      if (anti_tip_.update(tilt_deg, rate, early_ok, now_ms, correction)) {
         forward = correction; // The assist owns forward/back; drive straight.
         turn = 0;
       } else if (hard_brake) {
@@ -92,7 +105,9 @@ class DriveAssist {
         tilt_ok && std::isfinite(tilt_deg) && std::fabs(tilt_deg) < anti_tip::exit_deg;
     if (neutral_level && !anti_tip_.active() &&
         (was_active || anti_tip_.releasing() || now_ms < neutral_rearm_after_ms_)) {
-      if (was_active || anti_tip_.releasing()) neutral_rearm_after_ms_ = now_ms + 300;
+      if (was_active || anti_tip_.releasing()) {
+        neutral_rearm_after_ms_ = now_ms + drive_assist::neutral_rearm_ms;
+      }
       anti_tip_.cancel_release();
       ramp_.reset(0);
       forward = 0;
