@@ -642,6 +642,7 @@ int32_t vexSerialReadChar(uint32_t channel);
     (tmp / "recorder_check.cpp").write_text(r'''
 #include "vex.h"
 #include "recorder.h"
+#include "pin_aim.h"
 #include <cassert>
 #include <fstream>
 #include <sstream>
@@ -663,8 +664,11 @@ int32_t vexSerialReadChar(uint32_t) {
 }
 const char* usb_path = nullptr;
 void tick(double time, bool input = false, bool allowed = true) {
+  static pin_aim::UpButton up_button;
   vex::now = time;
-  recorder_tick(allowed, true, input, 0, time);
+  const auto action = up_button.update(Controller.ButtonUp.pressing(), !recorder_counting_down(),
+                                       allowed && recorder_can_send(), vex::timer::system());
+  recorder_tick(allowed, true, input, 0, time, action == pin_aim::UpAction::send_run);
 }
 std::vector<int> times(const char* name) {
   std::istringstream csv(Brain.SDcard.files.at(name));
@@ -677,6 +681,7 @@ std::vector<int> times(const char* name) {
 }
 int main(int, char** argv) {
   usb_path = argv[1];
+  assert(!recorder_can_send());
   Controller.ButtonA.pressed = true;
   tick(0);
   assert(recorder_counting_down() && strstr(recorder_status(), "in 3"));
@@ -688,6 +693,7 @@ int main(int, char** argv) {
   tick(2000); assert(strstr(recorder_status(), "in 1"));
   tick(2990); assert(recorder_counting_down() && Brain.SDcard.files.empty());
   tick(3000); assert(!recorder_counting_down() && strcmp(recorder_take_rumble(), "-") == 0);
+  assert(!recorder_can_send()); // Paired with a real sample, an active run still belongs to the driver.
   for (int elapsed = 10; elapsed < 15000; elapsed += 10) {
     tick(3000 + elapsed);
     if (elapsed == 12000) assert(strcmp(recorder_take_rumble(), ".") == 0);
@@ -747,6 +753,10 @@ int main(int, char** argv) {
   press(Controller.ButtonA, 40000);
   record(40000, 200);
   assert(strstr(recorder_status(), "USB, then Up") && Brain.SDcard.files.size() == 2);
+  assert(recorder_can_send());
+  Controller.ButtonUp.pressed = true; tick(43500); tick(43750);
+  Controller.ButtonUp.pressed = false; tick(43760);
+  assert(!recorder_sending() && recorder_can_send()); // Holding to aim preserved the completed run.
 
   // A new recording would replace it: A warns first, and a second A only counts within 3 seconds.
   press(Controller.ButtonA, 44000);
@@ -764,7 +774,7 @@ int main(int, char** argv) {
 
   // B stops a send; Up starts it over.
   press(Controller.ButtonUp, 55400);
-  assert(recorder_sending());
+  assert(recorder_sending() && !recorder_can_send());
   press(Controller.ButtonB, 55420);
   assert(!recorder_sending() && strstr(recorder_status(), "USB send stopped"));
 
@@ -774,7 +784,7 @@ int main(int, char** argv) {
   for (double t = 56520; t < 59600; t += 10) tick(t, true);
   tick(59610, true, false);
   press(Controller.ButtonUp, 60000);
-  assert(!recorder_sending() && strstr(recorder_status(), "Nothing to send"));
+  assert(!recorder_sending() && !recorder_can_send());
 
   // A complete new run gets a new id and is sent whole.
   press(Controller.ButtonA, 62000);  // Nothing unsaved is left, so no warning.

@@ -7,6 +7,7 @@
 #include "anti_tip.h"
 #include "drive_assist.h"
 #include "drive_sync.h"
+#include "pin_aim.h"
 
 using namespace vex;
 competition Competition;
@@ -201,6 +202,7 @@ void usercontrol() {
   timer driver_timer;
   DriveAssist drive_assist;
   DriveSync drive_sync;
+  pin_aim::UpButton up_button;
   bool drive_still_moving = false; // Assist/fade/ramp still driving without the stick.
   bool brake_stop_announced = false;
   const float lift_top_deg = dr4b_settings.top_deg > 0 ? static_cast<float>(dr4b_settings.top_deg) : 165.0f;
@@ -216,7 +218,13 @@ void usercontrol() {
   while (true) {
 
     calibration_driver_running = true;
-    if (calibration_active.load()) {
+    const bool calibrating = calibration_active.load();
+    const bool counting_down = recorder_counting_down();
+    const bool up_down = Controller.ButtonUp.pressing();
+    const bool match_connected = Competition.isCompetitionSwitch() || Competition.isFieldControl();
+    const bool can_send = !match_connected && recorder_can_send();
+    const auto up_action = up_button.update(up_down, !calibrating && !counting_down, can_send, timer::system());
+    if (calibrating) {
       drive_holding = false;
       drive_assist.reset();
       drive_sync.reset();
@@ -247,7 +255,6 @@ void usercontrol() {
     }
 
     const double loop_started_ms = driver_timer.time(msec);
-    const bool counting_down = recorder_counting_down();
 
 
     const bool grab_pressed = Controller.ButtonX.pressing();
@@ -298,9 +305,10 @@ void usercontrol() {
         tip_readout.pitch.add(tilt_wrap180(static_cast<float>(chassis.Gyro.pitch()) - pitch_at_start));
         tip_readout.roll.add(tilt_wrap180(static_cast<float>(chassis.Gyro.roll()) - roll_at_start));
       }
+      const float stick_turn = joystick_curve(Controller.Axis1.value(), turn_curve);
+      const auto steer = pin_aim::steering(up_action, up_button.pressed_ms(), stick_turn, hard_brake);
       const DriveCommand drive = drive_assist.step(
-          DriverThrottle::target(Controller.Axis3.value()),
-          joystick_curve(Controller.Axis1.value(), turn_curve), hard_brake,
+          DriverThrottle::target(Controller.Axis3.value()), steer.turn_pct, hard_brake,
           lift_ramp_fraction(static_cast<float>(dr4b_angle()), lift_top_deg),
           anti_tip_armed && imu_ok, tilt, driver_timer.time(msec));
       drive_still_moving = drive.still_moving;
@@ -328,6 +336,7 @@ void usercontrol() {
         chassis.drive_with_voltage(left_voltage, right_voltage);
         drive_status = drive.assist_active ? "TIP ASSIST" : "DRIVE";
       }
+      if (steer.status && !drive.assist_active) drive_status = steer.status;
     } else {
       drive_holding = false;
       drive_assist.reset();
@@ -340,10 +349,10 @@ void usercontrol() {
     const bool pneumatic_input = grab_pressed || flippy_pressed || extend_pressed || hard_brake;
     const bool lift_input = Controller.ButtonR1.pressing() || Controller.ButtonL1.pressing();
     const bool driver_input = abs(Controller.Axis3.value()) > 5 || abs(Controller.Axis1.value()) > 5 ||
-        pneumatic_input || intake_pct != 0 || lift_input ||
+        up_down || pneumatic_input || intake_pct != 0 || lift_input ||
         drive_still_moving; // No recording armed mid-correction, mid-fade or while still rolling to a stop.
-    const bool match_connected = Competition.isCompetitionSwitch() || Competition.isFieldControl();
-    if (recorder_tick(!match_connected, imu_ready, driver_input, intake_pct, now)) {
+    if (recorder_tick(!match_connected, imu_ready, driver_input, intake_pct, now,
+                      up_action == pin_aim::UpAction::send_run)) {
       // The recorder braked the drive (and may have paused to save the run):
       // restart the lift ramp from 0 instead of resuming a stale speed.
       drive_assist.reset();
@@ -376,6 +385,7 @@ int main() {
   while (true) {
     const bool robot_enabled = Competition.isEnabled();
     const bool autonomous_mode = Competition.isAutonomous();
+    pin_aim::poll_camera(!autonomous_mode && !calibration_active.load() && Controller.ButtonUp.pressing());
     if (!robot_enabled || autonomous_mode) {
       calibration_driver_running = false;
       calibration_driver_paused = false;

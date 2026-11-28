@@ -164,13 +164,14 @@ struct RecorderLogic {
 //   allowed:      false on a competition switch or field control, so a match can never be interrupted.
 //   driver_input: any stick outside its deadband or any action button held.
 //   intake_pct:   the intake command sent this loop.
-// Buttons: A starts a 3-second countdown, B stops (or cancels), Up sends the last run over USB.
+// Buttons: A starts a 3-second countdown, B stops (or cancels), an Up tap sends the last run over USB.
 // The last run stays in memory until the next recording or until the program stops.
 // Returns true when it braked the drive itself (recording armed or finished,
 // which also pauses to save): the caller must restart its drive ramps from 0.
-bool recorder_tick(bool allowed, bool imu_ready, bool driver_input, int intake_pct, double now_ms);
+bool recorder_tick(bool allowed, bool imu_ready, bool driver_input, int intake_pct, double now_ms, bool send_tap);
 void recorder_cancel();              // Drop an armed or running recording, or stop a USB send.
 bool recorder_counting_down();       // Pause driver commands until the countdown ends.
+bool recorder_can_send();            // A completed run is available for USB transfer.
 bool recorder_sending();             // A USB send is in progress: other code should not print.
 const char* recorder_status();       // Short text for the controller screen (at most 19 characters).
 const char* recorder_take_rumble();  // Rumble pattern to play once, or nullptr.

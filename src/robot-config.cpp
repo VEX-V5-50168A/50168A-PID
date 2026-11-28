@@ -5,6 +5,7 @@ using namespace vex;
 
 brain Brain;
 controller Controller(primary);
+aivision PinCamera(PORT7); // Claw camera. Select the V5RC Override model in VEXcode.
 
 // Drive wiring: true reverses a motor so positive input moves both sides forward.
 // ratio6_1 is the blue 600 RPM cartridge. Set the external gear ratio separately below.
