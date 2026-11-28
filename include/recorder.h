@@ -166,7 +166,9 @@ struct RecorderLogic {
 //   intake_pct:   the intake command sent this loop.
 // Buttons: A starts a 3-second countdown, B stops (or cancels), Up sends the last run over USB.
 // The last run stays in memory until the next recording or until the program stops.
-void recorder_tick(bool allowed, bool imu_ready, bool driver_input, int intake_pct, double now_ms);
+// Returns true when it braked the drive itself (recording armed or finished,
+// which also pauses to save): the caller must restart its drive ramps from 0.
+bool recorder_tick(bool allowed, bool imu_ready, bool driver_input, int intake_pct, double now_ms);
 void recorder_cancel();              // Drop an armed or running recording, or stop a USB send.
 bool recorder_counting_down();       // Pause driver commands until the countdown ends.
 bool recorder_sending();             // A USB send is in progress: other code should not print.

@@ -98,20 +98,17 @@ The six legacy High Stakes routines marked `HS` remain migration references and 
   `N` reports how many motor objects are actually present in each drive group; the intended count is `3/3`.
   This exposes all six motors, including the middle motors, for comparing direction, load and thermal limits.
 - Driver arcade keeps a 5% deadband. Throttle in `include/driver_throttle.h`
-  rises continuously to 18% output at 15% stick, then to 100% at full stick,
+  rises continuously to 20% output at 15% stick, then to 100% at full stick,
   giving small inputs more voltage to overcome drivetrain friction.
-  Acceleration is limited to 250 output percentage points/second (0–100% in
-  about 0.4 s); reducing throttle or releasing the stick reduces output immediately.
-  Reversing first zeros the throttle, then ramps up in the opposite direction.
-  Calibration and recording countdowns reset the ramp; delayed loops are capped
-  at 20 ms of ramp progress. Turning retains `turn_curve = 0.70` in `main.cpp`.
+  Normal manual driving applies this response immediately, with no time-based startup ramp.
+  Reversing also applies the new stick command immediately. Turning uses `turn_curve` in `main.cpp`.
   Full stick keeps full output. Forward/reverse and left/right are symmetric.
   Combined throttle/turn is scaled together to keep both sides within +/-12 V
   without clipping away their steering ratio. Auton PID keeps its existing output behavior.
 - X toggles the clamp on three-wire A. Holding X toggles only once.
 - Y toggles the claw flip on three-wire C. Holding Y toggles only once.
-- Right moves the claw forward and Left moves it back on three-wire B. Releasing both or pressing both
-  keeps the last state. Right writes true and Left writes false; confirm the valve/tubing direction
+- Right moves the claw forward on three-wire B (writes true). Left no longer retracts it: Left is now the
+  hard brake (see "Anti-tip driver assist"). Confirm the valve/tubing direction
   on the robot. Up/Down no longer operate pneumatics; the old Up quick turn remains removed.
 - Hold R1 to raise the DR4B and L1 to lower it. Releasing (or pressing both) brakes at the current height.
 - Double-click R1 to send the DR4B all the way up, or L1 all the way down.
@@ -458,3 +455,22 @@ Generated routes remain approximations: speed, total duration, curved paths and 
 
 The Brain menu selects exactly one routine: `Override R`, `Override L`, `Override R RED`, or `Override L RED`, in that order (indices 0–3). Default is `Override R`. Calibration and lift pages follow these four entries and do not run a route.
 
+### Anti-tip driver assist
+
+On in driver control once the IMU has calibrated with the robot roughly level (no Brain button); the Brain home menu shows `Tip assist: ON/OFF`. Autonomous is unaffected.
+
+- When front/back tilt passes 10 degrees, the assist takes over forward/back drive (turning is zeroed) and drives toward the side the robot is falling: nose lifting -> drive backward, nose dropping -> drive forward. Correction starts at 60% and adds 5% per extra degree, up to 100%.
+- Early catch, lift raised only (above 40 degrees of bar): it also watches how fast the tilt is changing and acts on the predicted tilt 0.15 s ahead, so a robot that is 5+ degrees over and falling fast is caught before it reaches 10 degrees (it must hold for two loops in a row). With the lift low, or while the hard brake is held, only a real 10-degree tilt triggers it, so normal rocking when starting, stopping or reversing is never fought.
+- It hands back once the predicted tilt is under 4 degrees. Over the next 0.4 s the drive blends from the last correction to the driver's command, so the correction fades out instead of hard-braking (which would pitch the robot again); a very short correction gets a proportionally shorter fade.
+- If the tilt has not recovered after 1.2 s (ramp, platform, bad baseline, loose IMU) it gives up and stays off until the robot is level again, unless the real tilt then gets 5 degrees worse for two loops in a row (a real fall), which re-arms it. A single jolt does not.
+- One activation pushes in one direction only: if the tilt crosses to the other side while correcting, it hands back instead of reversing.
+- The whole per-loop drive decision (hard brake, lift ramp, anti-tip, fade-out) lives in `include/drive_assist.h` and is covered by `tests/check_control.py`.
+- Tilt is measured from how the robot sat during startup IMU calibration, so start level and still. If the robot was tilted more than 5 degrees at calibration, the assist stays OFF for that run (restart level to arm it).
+- While the assist is correcting or the robot is still ramping to a stop, a recording cannot be armed. When a recording is armed or finishes (the recorder brakes the drive and may pause to save), the lift ramp restarts from 0, so the robot never resumes a stale speed on its own.
+- Lift raised = gentle start and stop: with the lift up, the forward speed ramps instead of jumping. At the top of the lift, 0 -> full takes 0.5 s and full -> stop takes 0.6 s, scaling down to instant at 40 degrees of lift and below. Reversing slows to zero first. Tune `lift_ramp` in `include/driver_throttle.h` (`slowest_start_s = 0` turns the start ramp off).
+- Hold **Left** for a hard brake (`brake`) at any lift height, skipping the ramps. Controller line 1 shows `BRAKE LEFT` when the hard brake is applied. A short rumble confirms both front motor speeds are below 10 RPM. Only a real 10-degree tip still lets the assist take over while braking.
+- Controller line 1 also shows `BRAKE IDLE` for a normal stop, `BRAKE REC` for a recorder stop, `TIP ASSIST` during a tip correction, `DRIVE` while driving, or `COAST` during calibration. The same line shows lift angle in degrees and motor temperature in Celsius.
+- Controller line 3 reads e.g. `ON x1 P+3 R-14`: whether the assist is armed, how many times it has fired, and the largest pitch and roll change (degrees) since driver control started. The IMU faces the right drivetrain, so front/back tilt is `R` (nose up +) and side lean is `P`. The controller gives one long rumble each time it fires. After a tip: a large `R` with `x0` means the assist did not react; `OFF` means it disarmed at startup (not level, or IMU not ready).
+- Sideways tipping cannot be corrected by a tank drive.
+
+Before driving, check the IMU axis and sign while disabled: lift the front by hand and watch `P` (pitch) and `R` (roll) on the Brain home menu. In `src/main.cpp`, set `tip_use_pitch` to the axis that changes, and set `tip_tilt_sign = -1` if it goes negative when the front lifts. `anti_tip_on = false` removes the assist. Thresholds and strength are at the top of `include/anti_tip.h`. Not yet validated on hardware.

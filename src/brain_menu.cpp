@@ -5,6 +5,8 @@
 #include "lift_page.h"
 #include "recorder.h"
 
+extern bool anti_tip_armed; // main.cpp: anti-tip on and startup tilt was level.
+
 namespace {
 const char* const auton_names[] = {
     "Override R", "Override L", "Override R RED", "Override L RED"
@@ -25,8 +27,10 @@ void draw_menu(int selection, bool imu_ready) {
   Brain.Screen.printAt(10, 28, "50168A / Split Arcade");
   Brain.Screen.printAt(10, 62, "%d / %d  %s", selection + 1,
                        calibration_selection_start, auton_names[selection]);
-  Brain.Screen.printAt(10, 94, true, "IMU: %s", imu_ready ? "ready" : "not ready");
-  Brain.Screen.printAt(10, 122, "Heading: %.1f deg", chassis.get_absolute_heading());
+  Brain.Screen.printAt(10, 94, true, "IMU: %s  Tip assist: %s", imu_ready ? "ready" : "not ready",
+      anti_tip_armed ? "ON" : "OFF");
+  Brain.Screen.printAt(10, 122, "Hdg %.1f  P %+.1f R %+.1f", chassis.get_absolute_heading(),
+      chassis.Gyro.pitch(), chassis.Gyro.roll());
   Brain.Screen.setFont(vex::fontType::mono15);
   Brain.Screen.printAt(10, 144, "F/T:%+4ld/%+4ld  RPM LF/RF:%5.0f/%5.0f",
       static_cast<long>(Controller.Axis3.value()), static_cast<long>(Controller.Axis1.value()),

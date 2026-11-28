@@ -76,6 +76,8 @@ struct sensor {
   bool installed() { return connected; }
   bool isCalibrating() { return calibrating; }
   double rotation(rotationUnits) { return reading; }
+  double pitch() { return 0; }
+  double roll() { return 0; }
 };
 struct motor {
   int stops = 0;
@@ -136,6 +138,7 @@ vex::motor float_intake, LF, LM, LB, RF, RM, RB;
 int lift_holds = 0;
 void dr4b_hold() { ++lift_holds; }
 bool usb_send_running = false;
+bool anti_tip_armed = true;
 bool recorder_sending() { return usb_send_running; }
 const Dr4bSettings dr4b_settings = {100, 60, 95, 25, 15};
 int bench_calls = 0, bench_which = -1;
