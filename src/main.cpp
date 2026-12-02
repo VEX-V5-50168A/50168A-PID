@@ -202,14 +202,7 @@ void autonomous() {
   default_constants();
   chassis.set_coordinates(0, 0, 0);
 
-  // Run exactly one route matching the Brain menu order.
-  switch (current_auton_selection.load()) {
-    case 0: override_R_auton(); break;
-    case 1: override_L_auton(); break;
-    case 2: override_R_RED_auton(); break;
-    case 3: override_L_RED_auton(); break;
-    default: break;
-  }
+  auton_menu::run(current_auton_selection.load());
 
   stop_robot(hold);
 }
@@ -427,8 +420,41 @@ static int camera_loop() {
   }
 }
 
+// ---- AUTON TEST MODE ----
+// true  = when you press Run (no competition switch or field control plugged in),
+//         the robot runs the auton below once, then goes into driver control.
+// false = normal behavior. SET THIS TO false BEFORE A COMPETITION.
+constexpr bool run_auton_on_start = true;
+// Which auton to test (0 = first in the list):
+// 0 Override R, 1 Override L, 2 Override R RED, 3 Override L RED,
+// 4 Blue Toggle+Pin, 5 Red Toggle+Pin
+constexpr int test_auton_index = 0;
+
+static void run_test_auton() {
+  if (!run_auton_on_start) return;
+  // Never run at a real match: there the field/switch starts autonomous itself.
+  if (Competition.isCompetitionSwitch() || Competition.isFieldControl()) return;
+  if (test_auton_index < 0 || test_auton_index >= auton_menu::count) return;
+
+  current_auton_selection = test_auton_index;
+  // Short countdown so you can step back from the robot.
+  for (int s = 3; s > 0; --s) {
+    Brain.Screen.clearScreen();
+    Brain.Screen.printAt(10, 30, "AUTON TEST: %s", auton_menu::names[test_auton_index]);
+    Brain.Screen.printAt(10, 60, "Starting in %d... stand clear", s);
+    Brain.Screen.render();
+    wait(1, sec);
+  }
+  Brain.Screen.clearScreen();
+  autonomous();
+  Brain.Screen.clearScreen();
+  Brain.Screen.printAt(10, 30, "Auton test done -> driver control");
+  Brain.Screen.render();
+}
+
 int main() {
-  pre_auton(); 
+  pre_auton();
+  run_test_auton();
   Competition.autonomous(autonomous);
   Competition.drivercontrol(usercontrol);
   vex::task camera_task(camera_loop);
