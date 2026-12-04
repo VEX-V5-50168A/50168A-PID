@@ -47,15 +47,14 @@ class DriverThrottle {
   double last_ms_ = 0;
 };
 
-// Gentle stop and start with the lift raised: hard stops and launches with a
-// high center of mass pitch the robot and can tip it. With the lift up, the
-// forward command ramps toward the stick instead of jumping; the higher the
-// lift, the slower. With the lift low everything stays instant. Reversing
-// slows to zero first. The hard-brake button bypasses this (src/main.cpp).
+// Gentle deceleration with the lift raised: the higher the lift, the slower
+// the stop. Startup and same-direction acceleration are immediate by default.
+// Reversing slows to zero first. With the lift low everything stays instant.
+// The hard-brake button bypasses this (src/main.cpp).
 namespace lift_ramp {
 constexpr float lift_free_deg = 40.0f;  // Bar angle at or below which nothing is ramped.
 constexpr float slowest_stop_s = 0.6f;  // Full speed -> 0 with the lift at the top.
-constexpr float slowest_start_s = 0.5f; // 0 -> full speed with the lift at the top (0 = never ramp).
+constexpr float slowest_start_s = 0.0f; // Immediate startup/acceleration; a positive value enables ramping.
 }
 
 // 0 with the lift low (instant), rising to 1 at the top (slowest ramps).
@@ -79,7 +78,7 @@ class LiftRamp {
     const bool slowing = reversing || std::fabs(requested) < std::fabs(output_);
     const float ramp_s = (slowing ? lift_ramp::slowest_stop_s : lift_ramp::slowest_start_s) * lift_fraction;
     if (!(ramp_s > 0)) {
-      output_ = requested; // Lift low: instant.
+      output_ = requested; // Instant acceleration, or any command with the lift low.
       return output_;
     }
     if (!(dt_s > 0)) return output_; // No time measured yet (first loop after a pause): no jump.

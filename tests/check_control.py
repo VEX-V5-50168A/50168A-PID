@@ -203,6 +203,55 @@ int main() {
     for (int ms = 3010; ms <= 3100; ms += 10) throttle.update(sign * 15, ms);
     assert(throttle.update(sign * 15, 3110) == sign * 20); // Small input settles.
   }
+  // A fast stick-release stop can tip even with the lift down. Keep the
+  // early catch available after the wheels stop, without waiting for 12 deg.
+  for (int direction : {-1, 1}) {
+    for (float lift : {0.f, 1.f}) {
+      DriveAssist a;
+      for (int t = 0; t <= 700; t += 10) a.step(direction * 100, 0, false, lift, true, 0, t, 100);
+      a.step(0, 0, false, lift, true, 0, 710, 100);
+      assert(!a.step(0, 0, false, lift, true, -direction * 5, 720, 0).assist_active);
+      const auto caught = a.step(0, 0, false, lift, true, -direction * 6.5f, 730, 0);
+      assert(caught.assist_started && caught.forward_pct * direction > 0 && caught.turn_pct == 0);
+      const auto level = a.step(0, 0, false, lift, true, 0, 740, 0);
+      assert(!level.assist_active && level.forward_pct == 0 && !level.still_moving);
+      for (int t = 750; t <= 1000; t += 10) {
+        const auto rebound = a.step(0, 0, false, lift, true, t % 30 ? 7.f : -7.f, t, 0);
+        assert(!rebound.assist_active && rebound.forward_pct == 0);
+      }
+    }
+    // A real recovery followed by full stick in the correction's direction
+    // must hand back full output once level, rather than blend for 400 ms.
+    DriveAssist resumed;
+    for (int t = 0; t <= 300; t += 10) {
+      assert(resumed.step(direction * 100, 0, false, 1, true, -direction * 12, t, 70).assist_active);
+    }
+    const auto ready = resumed.step(direction * 100, 0, false, 1, true, 0, 310, 70);
+    assert(!ready.assist_active && ready.forward_pct == direction * 100 && ready.allow_rpm_sync);
+  }
+  // The low-lift early-catch exception requires fast forward/back motion,
+  // lasts only briefly, and never bypasses L2 or survives a reset.
+  for (float command : {20.f, 100.f}) {
+    for (float speed : {20.f, 100.f, NAN}) {
+      for (bool brake : {false, true}) {
+        if (command == 100 && speed == 100 && !brake) continue;
+        DriveAssist a;
+        a.step(command, 0, false, 0, true, 0, 0, speed);
+        a.step(0, 0, brake, 0, true, 5, 10, speed);
+        assert(!a.step(0, 0, brake, 0, true, 6.5f, 20, 0).assist_active);
+      }
+    }
+  }
+  for (bool reset : {false, true}) {
+    DriveAssist a;
+    a.step(-100, 0, false, 0, true, 0, 0, 100);
+    a.step(0, 0, false, 0, true, 0, 10, 100);
+    if (reset) a.reset();
+    const int t = reset ? 20 : 410;
+    a.step(0, 0, false, 0, true, 0, t, 0);
+    a.step(0, 0, false, 0, true, 5, t + 10, 0);
+    assert(!a.step(0, 0, false, 0, true, 6.5f, t + 20, 0).assist_active);
+  }
   // Low-speed braking rebound must not trigger a 60% predicted catch.
   for (int direction : {-1, 1}) {
     DriveAssist a;
@@ -273,10 +322,10 @@ int main() {
   {
     AntiTip tip;
     float pct = 123;
-    assert(!tip.update(9.9f, 0, true, 0, pct) && pct == 123);
+    assert(!tip.update(11.9f, 0, true, 0, pct) && pct == 123);
     assert(tip.limit_after_release(100, 0) == 100);            // No fade before any assist.
-    assert(tip.update(10, 0, true, 10, pct) && pct == -60);    // Nose up -> drive backward.
-    assert(tip.update(14, 0, true, 20, pct) && pct == -80);
+    assert(tip.update(12, 0, true, 10, pct) && pct == -60);    // Nose up -> drive backward.
+    assert(tip.update(16, 0, true, 20, pct) && pct == -80);
     assert(tip.update(40, 0, true, 30, pct) && pct == -100);   // Capped.
     assert(tip.update(6, 0, true, 240, pct) && pct == -60);    // Hysteresis: still correcting.
     assert(!tip.update(3.9f, 0, true, 250, pct));               // Released after 240 ms: full fade.
@@ -284,14 +333,14 @@ int main() {
     assert(tip.limit_after_release(0, 450) == -30);
     assert(tip.limit_after_release(100, 550) == -60 * 0.25f + 100 * 0.75f);
     assert(tip.limit_after_release(100, 650) == 100);          // Fade done.
-    assert(tip.update(-12, 0, true, 700, pct) && pct == 70);   // Nose down -> drive forward.
-    assert(!tip.update(-12, 0, true, 1901, pct));              // 1.2 s without recovering: give up.
+    assert(tip.update(-14, 0, true, 700, pct) && pct == 70);   // Nose down -> drive forward.
+    assert(!tip.update(-14, 0, true, 1901, pct));              // 1.2 s without recovering: give up.
     assert(tip.limit_after_release(80, 1901) == 70);
-    assert(!tip.update(-14, 0, true, 2000, pct));              // Locked out while it just sits there...
-    assert(!tip.update(-12, -60, true, 2010, pct));            // ...a real fall re-arms after
-    assert(tip.update(-12, -60, true, 2020, pct) && pct == 100); // two loops in a row.
+    assert(!tip.update(-16, 0, true, 2000, pct));              // Locked out while it just sits there...
+    assert(!tip.update(-14, -60, true, 2010, pct));            // ...a real fall re-arms after
+    assert(tip.update(-14, -60, true, 2020, pct) && pct == 100); // two loops in a row.
     assert(!tip.update(-2, 0, true, 2100, pct));
-    assert(tip.update(-10, 0, true, 2110, pct) && pct == 60);
+    assert(tip.update(-12, 0, true, 2110, pct) && pct == 60);
     tip.reset();
     assert(!tip.active() && tip.limit_after_release(100, 2120) == 100);
   }
@@ -305,16 +354,16 @@ int main() {
     assert(!tip.update(6, 10, true, 10, pct));           // Slow drift: predicted 7.5.
     assert(!tip.update(8, -40, true, 20, pct));          // Recovering on its own: predicted 2.
     assert(!tip.update(6, 50, true, 30, pct));           // Falling fast: first loop only...
-    assert(tip.update(6, 50, true, 40, pct) && std::fabs(pct + 77.5f) < 0.01f); // ...second takes over.
+    assert(tip.update(6, 50, true, 40, pct) && std::fabs(pct + 67.5f) < 0.01f); // ...second takes over.
     assert(!tip.update(9, -60, true, 50, pct));          // Coming back fast: hand back early.
-    assert(std::fabs(tip.limit_after_release(0, 50) - (-77.5f * 10 / 200)) < 0.01f);
+    assert(std::fabs(tip.limit_after_release(0, 50) - (-67.5f * 10 / 200)) < 0.01f);
     AntiTip low;
     assert(!low.update(6, 50, false, 0, pct) && !low.update(6, 50, false, 10, pct)); // Lift low / braking.
-    assert(!low.update(9.9f, 300, false, 20, pct));
-    assert(low.update(10, 0, false, 30, pct) && pct == -60);   // A real 10 deg tip still counts.
+    assert(!low.update(11.9f, 300, false, 20, pct));
+    assert(low.update(12, 0, false, 30, pct) && pct == -60);   // A real 12 deg tip still counts.
     AntiTip nose_down;
     assert(!nose_down.update(-6, -40, true, 0, pct));
-    assert(nose_down.update(-6, -40, true, 10, pct) && std::fabs(pct - 70) < 0.01f); // Nose down -> forward.
+    assert(nose_down.update(-6, -40, true, 10, pct) && std::fabs(pct - 60) < 0.01f); // Nose down -> forward.
     assert(nose_down.update(-6, std::numeric_limits<float>::quiet_NaN(), true, 20, pct) && pct == 60);
   }
   {
@@ -333,7 +382,7 @@ int main() {
   {
     // TiltRate + AntiTip together. A one-sample 5.5 deg glitch (hit, bad
     // reading) never triggers. A steady 60 deg/s fall is caught at about 6 deg
-    // with the lift raised, and only at 10 deg with the lift low.
+    // with the lift raised, and only at 12 deg with the lift low.
     for (bool lift_raised : {false, true}) {
       TiltRate rate;
       AntiTip tip;
@@ -352,13 +401,13 @@ int main() {
       if (lift_raised) {
         assert(entered_at >= 5 && entered_at < 7);
       } else {
-        assert(entered_at >= 10 && entered_at < 11);
+        assert(entered_at >= 12 && entered_at < 13);
       }
     }
   }
   {
-    // Lift ramp: instant with the lift low; with it raised, 0.5 s to full speed
-    // and 0.6 s to stop; reversing slows to zero first; half lift = half time.
+    // Lift ramp: acceleration stays instant at every height. With the lift
+    // raised, stops take 0.6 s; reversals still slow to zero first.
     assert(lift_ramp_fraction(0, 165) == 0 && lift_ramp_fraction(40, 165) == 0);
     assert(std::fabs(lift_ramp_fraction(102.5f, 165) - 0.5f) < 0.001f);
     assert(lift_ramp_fraction(165, 165) == 1 && lift_ramp_fraction(200, 165) == 1);
@@ -366,27 +415,24 @@ int main() {
     LiftRamp r;
     assert(r.update(100, 0, 0.01f) == 100);                     // Lift low: instant start...
     assert(r.update(0, 0, 0.01f) == 0);                         // ...and instant stop.
-    assert(r.update(100, 1, 0.01f) == 2);                       // Lift up: 0.5 s to full speed.
-    int steps = 1;
-    while (r.output() < 100 && steps < 100) { r.update(100, 1, 0.01f); ++steps; }
-    assert(steps == 50);
+    assert(r.update(100, 1, 0.01f) == 100);                     // Lift up: no startup delay.
     assert(std::fabs(r.update(0, 1, 0.01f) - (100 - 1.0f / 0.6f)) < 0.001f); // 0.6 s to stop.
-    steps = 1;
+    int steps = 1;
     while (r.output() > 0 && steps < 100) { r.update(0, 1, 0.01f); ++steps; }
     assert(steps >= 59 && steps <= 61 && r.output() == 0);
     r.reset(50);
     r.update(-100, 1, 0.01f);
     assert(r.output() > 0 && r.output() < 50);                  // Reversing: slow down first...
     for (int i = 0; i < 40; ++i) r.update(-100, 1, 0.01f);
-    assert(r.output() < 0 && r.output() > -100);                // ...then ramp up the other way.
+    assert(r.output() == -100);                               // ...then accelerate immediately.
     r.reset(100);
     assert(std::fabs(r.update(0, 1, 1.0f) - (100 - 2.0f / 0.6f)) < 0.001f); // Long pause capped.
     r.reset(0);
-    assert(r.update(-100, 0.5f, 0.01f) == -4);                 // Half lift: half the ramp time.
+    assert(r.update(-100, 0.5f, 0.01f) == -100);               // No acceleration delay at half lift.
     r.reset(0);
-    assert(r.update(100, 1, 0) == 0);                          // No time measured yet: no jump...
+    assert(r.update(100, 1, 0) == 100);                        // Requested startup is immediate...
     r.reset(0);
-    assert(r.update(100, 0, 0) == 100);                        // ...unless the lift is low.
+    assert(r.update(100, 0, 0) == 100);                        // ...at any lift height.
   }
   {
     // After giving up at a steady 12 deg (resting on something), a one-loop
@@ -421,10 +467,10 @@ int main() {
   }
   {
     // DriveAssist: the hand-offs between hard brake, lift ramp, anti-tip and fade.
-    // 1. First loop after a pause: no full-power launch with the lift raised.
+    // 1. Startup and same-direction acceleration follow the stick immediately.
     DriveAssist a;
-    assert(a.step(100, 0, false, 1, true, 0, 0).forward_pct == 0);
-    assert(a.step(100, 0, false, 1, true, 0, 10).forward_pct == 2);
+    assert(a.step(20, 0, false, 1, true, 0, 0).forward_pct == 20);
+    assert(a.step(100, 0, false, 1, true, 0, 10).forward_pct == 100);
     a.reset();
     assert(a.step(100, 0, false, 0, true, 0, 0).forward_pct == 100);   // Lift low: instant.
   }
@@ -434,11 +480,11 @@ int main() {
     // within 450 ms (the fade must not feed itself and hold ~0.7 s).
     DriveAssist a;
     double t = 0;
-    for (; t <= 300; t += 10) assert(a.step(-100, 0, false, 1, true, -12, t).forward_pct == 70);
+    for (; t <= 300; t += 10) assert(a.step(-100, 0, false, 1, true, -14, t).forward_pct == 70);
     double handed_back = -1;
     float last = 1000;
     for (int i = 1; handed_back < 0 || t <= handed_back + 450; ++i, t += 10) {
-      const float tilt = i <= 10 ? -12 + 1.2f * i : 0.0f; // Recovers to level over 100 ms.
+      const float tilt = i <= 10 ? -14 + 1.4f * i : 0.0f; // Recovers to level over 100 ms.
       const DriveCommand c = a.step(-100, 0, false, 1, true, tilt, t);
       assert(c.forward_pct >= 0 || handed_back >= 0);    // Never pushes the other way while active.
       if (handed_back < 0 && !c.assist_active) handed_back = t;
@@ -455,7 +501,7 @@ int main() {
     // hands back instead of reversing the correction.
     AntiTip tip;
     float pct = 0;
-    assert(tip.update(-12, 0, true, 0, pct) && pct == 70);
+    assert(tip.update(-14, 0, true, 0, pct) && pct == 70);
     assert(!tip.update(3, 500, true, 10, pct));            // Other side, huge rate: hand back.
   }
   {
@@ -485,7 +531,7 @@ int main() {
     assert(!brake.allow_rpm_sync && brake.forward_pct == 0 && brake.turn_pct == 0);
     double t = 20;
     for (; t <= 320; t += 10) {
-      const DriveCommand tip = a.step(60, 15, true, 0, true, -12, t);
+      const DriveCommand tip = a.step(60, 15, true, 0, true, -14, t);
       assert(tip.assist_active && !tip.allow_rpm_sync && tip.forward_pct > 60 && tip.turn_pct == 0);
     }
     const DriveCommand fade = a.step(60, 15, false, 0, true, 0, t);
@@ -520,26 +566,26 @@ int main() {
     assert(c.forward_pct == 0 && !c.still_moving);
     DriveAssist no_imu;
     no_imu.step(0, 0, false, 1, false, 30, 0);
-    assert(no_imu.step(100, 0, false, 1, false, 30, 10).forward_pct == 2 &&
+    assert(no_imu.step(100, 0, false, 1, false, 30, 10).forward_pct == 100 &&
            !no_imu.step(100, 0, false, 1, false, 30, 20).assist_active);
   }
   {
     // 6. Ramp re-anchoring and reset with the lift raised. a) Releasing the hard
-    // brake with the stick still held restarts from 0, not the pre-brake speed.
-    // b) After a pause (reset), no launch on the first loop. c) After a long
+    // brake follows the current stick, not a stale pre-brake speed.
+    // b) After a pause (reset), neutral stays zero and new input is immediate. c) After a long
     // correction, neutral/level stops immediately; held input keeps its fade.
     DriveAssist a;
     double t = 0;
     for (int i = 0; i < 60; ++i, t += 10) a.step(100, 0, false, 1, true, 0, t);
     for (int i = 0; i < 5; ++i, t += 10) assert(a.step(100, 0, true, 1, true, 0, t).forward_pct == 0);
-    assert(a.step(100, 0, false, 1, true, 0, t).forward_pct == 2);
+    assert(a.step(20, 0, false, 1, true, 0, t).forward_pct == 20);
     for (int i = 0; i < 60; ++i) a.step(100, 0, false, 1, true, 0, t += 10);
     a.reset();
-    assert(a.step(100, 0, false, 1, true, 0, t += 2000).forward_pct == 0);
-    assert(a.step(100, 0, false, 1, true, 0, t += 10).forward_pct == 2);
+    assert(a.step(0, 0, false, 1, true, 0, t += 2000).forward_pct == 0);
+    assert(a.step(100, 0, false, 1, true, 0, t += 10).forward_pct == 100);
     for (float stick : {0.f, 20.f}) {
       DriveAssist b;
-      for (t = 0; t <= 300; t += 10) assert(b.step(stick, 0, false, 1, true, -12, t).forward_pct == 70);
+      for (t = 0; t <= 300; t += 10) assert(b.step(stick, 0, false, 1, true, -14, t).forward_pct == 70);
       const auto level = b.step(stick, 0, false, 1, true, 0, t);
       assert(!level.assist_active);
       if (stick == 0) assert(level.forward_pct == 0 && !level.still_moving);

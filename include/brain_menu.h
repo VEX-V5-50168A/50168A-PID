@@ -1,6 +1,8 @@
 #pragma once
 
-constexpr int calibration_selection_start = 4;
+#include "auton_menu_generated.h"
+
+constexpr int calibration_selection_start = auton_menu::count;
 // Diagnostic pages follow the three calibration pages.
 constexpr int lift_page_selection = calibration_selection_start + 3;
 constexpr int odom_page_selection = lift_page_selection + 1;

@@ -46,6 +46,7 @@ int main() {
   in.drive = "DRIVE"; emit("pause", in);
   in.drive = "AIM HOT"; emit("driveHot", in);
   in.drive = "AIM LIMIT"; emit("turnLimit", in);
+  in.drive = "AIM PREDICT"; in.aim = {"PIN", 0, 95}; emit("liftPredict", in); in.aim = {};
   in.drive = "AIM WAIT"; emit("wait", in);
   in.drive = "AIM NO CAM"; emit("camera", in);
   in.drive = "AIM READ ERR"; emit("readError", in);
@@ -103,6 +104,7 @@ int main() {
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--update', action='store_true', help='replace the embedded screens')
+    parser.add_argument('--renderer-only', action='store_true', help='check layouts without the optional HTML preview')
     args = parser.parse_args()
     wiring = (ROOT / 'src/robot-config.cpp').read_text()
     port = int(re.search(r'aivision\s+PinCamera\s*\(\s*PORT(\d+)\s*\)', wiring).group(1))
@@ -134,6 +136,7 @@ def main():
     assert frames['C+P.RIGHT.open'][:2] == ['AIM ON  H045   OPEN', f'C+P X{alignment[4] + 80} Y120']
     assert frames['driveHot.open'][1] == 'Drive hot: steer'
     assert frames['turnLimit.open'][1] == 'Turn limit: steer'
+    assert frames['liftPredict.open'][1] == 'Predicting lift up'
     assert frames['near.closed'][1] == 'Auto close: near'
     assert frames['lost.closed'][1] == 'Auto close: lost'
     assert frames['camera.open'][1] == f'Check cam port {port}'
@@ -141,6 +144,10 @@ def main():
     assert frames['relock.open'][1] == 'Reacquiring Pin'
     assert frames['tip.closed'][2] == 'ON x1 P+3 R-14'
     assert frames['countdown.open'][2] == 'REC starts in 3'
+
+    if args.renderer_only:
+        print(f'PASS: {len(frames)} controller layouts, notice expiry and recorder priority (renderer only)')
+        return
 
     html = PREVIEW.read_text()
     prefix, old = html.split(START)

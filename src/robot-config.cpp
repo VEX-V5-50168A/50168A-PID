@@ -13,7 +13,7 @@ motor LF(PORT14, ratio6_1, true);
 motor LM(PORT13, ratio18_1, true);
 motor LB(PORT12, ratio6_1, true);
 motor RF(PORT16, ratio6_1, false);
-motor RM(PORT15, ratio18_1, false);
+motor RM(PORT19, ratio18_1, false);
 motor RB(PORT11, ratio6_1, false);
 // DR4B lift: two motors, mounted mirrored on the left and right, so their directions are opposite.
 // Both must raise the lift on R1, or they fight each other. Test each one alone first.
@@ -54,7 +54,6 @@ const CalibrationConfig calibration_config = {
 // Forward travel uses the average of LF and RF, the first motor in each drive group.
 // The sideways tracking wheel measures lateral travel and the IMU supplies heading.
 Drive chassis(
-    TANK_ONE_SIDEWAYS_ROTATION,
     motor_group(LF, LM, LB),
     motor_group(RF, RM, RB),
     PORT21, // IMU, not a Rotation Sensor. Keep the robot still during startup calibration.
@@ -62,12 +61,6 @@ Drive chassis(
     0.75,  // External gear ratio: driving gear teeth / driven gear teeth. Retained from the old robot.
     calibration_config.gyro_scale,
 
-    // Inactive holonomic motor objects: keep these on unused ports, away from the sensors.
-    PORT3, PORT4, PORT8, PORT6,
-
-    PORT19, // Forward tracker port (unused).
-    calibration_config.forward_tracker_diameter,
-    0,     // Forward tracker lateral offset in inches (unused).
     PORT7,  // Sideways V5 Rotation Sensor.
     -2.0,   // Signed wheel diameter in inches. Verify that travel to the right reads positive.
     +7.5    // Front/back offset in inches. The wheel is behind the middle axle line.

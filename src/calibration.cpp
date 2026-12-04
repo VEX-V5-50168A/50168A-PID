@@ -49,7 +49,7 @@ void capture() {
   session.gyro_delta = chassis.Gyro.rotation(vex::deg) - session.gyro_start;
   session.left_delta = chassis.get_left_position_in() - session.left_start;
   session.right_delta = chassis.get_right_position_in() - session.right_start;
-  if (session.tracker && !chassis.R_ForwardTracker.installed()) session.tracker = false;
+  if (session.tracker && !chassis.forward_tracker_installed()) session.tracker = false;
   if (session.tracker) {
     session.tracker_delta = chassis.get_ForwardTracker_position() - session.tracker_start;
   }
@@ -224,7 +224,7 @@ int calibration_tick(int mode, bool allowed, bool imu_ready, brain_ui::Touch tou
       session.gyro_start = chassis.Gyro.rotation(vex::deg);
       session.left_start = chassis.get_left_position_in();
       session.right_start = chassis.get_right_position_in();
-      session.tracker = mode == 1 && forward_rotation_configured() && chassis.R_ForwardTracker.installed();
+      session.tracker = mode == 1 && forward_rotation_configured() && chassis.forward_tracker_installed();
       session.tracker_start = session.tracker ? chassis.get_ForwardTracker_position() : 0;
       session.gyro_delta = session.left_delta = session.right_delta = session.tracker_delta = 0;
       session.seconds = 0;

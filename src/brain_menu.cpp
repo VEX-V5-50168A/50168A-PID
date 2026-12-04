@@ -9,12 +9,6 @@
 extern bool anti_tip_armed; // main.cpp: anti-tip on and startup tilt was level.
 
 namespace {
-const char* const auton_names[] = {
-    "Override R", "Override L", "Override R RED", "Override L RED"
-};
-static_assert(sizeof(auton_names) / sizeof(auton_names[0]) == calibration_selection_start,
-              "Calibration must follow the auton entries");
-
 struct MenuState {
   bool initialized = false;
   bool touch = false, next = false, previous = false;
@@ -23,11 +17,15 @@ struct MenuState {
 };
 MenuState state;
 
+int motor_port(vex::motor& motor) {
+  return motor.index() - vex::PORT1 + 1;
+}
+
 void draw_menu(int selection, bool imu_ready) {
   brain_ui::begin_frame();
   Brain.Screen.printAt(10, 28, "50168A / Split Arcade");
   Brain.Screen.printAt(10, 62, "%d / %d  %s", selection + 1,
-                       calibration_selection_start, auton_names[selection]);
+                       calibration_selection_start, auton_menu::names[selection]);
   Brain.Screen.printAt(10, 94, true, "IMU: %s  Tip assist: %s", imu_ready ? "ready" : "not ready",
       anti_tip_armed ? "ON" : "OFF");
   Brain.Screen.printAt(10, 122, "Hdg %.1f  P %+.1f R %+.1f", chassis.get_absolute_heading(),
@@ -36,23 +34,24 @@ void draw_menu(int selection, bool imu_ready) {
   Brain.Screen.printAt(10, 144, "F/T:%+4ld/%+4ld  RPM LF/RF:%5.0f/%5.0f",
       static_cast<long>(Controller.Axis3.value()), static_cast<long>(Controller.Axis1.value()),
       LF.velocity(vex::rpm), RF.velocity(vex::rpm));
-  Brain.Screen.printAt(10, 164, "N:%ld/%ld L(14/13/12):%d%d%d R(16/15/11):%d%d%d",
+  Brain.Screen.printAt(10, 164, "N:%ld/%ld L(%d/%d/%d):%d%d%d R(%d/%d/%d):%d%d%d",
       static_cast<long>(chassis.DriveL.count()), static_cast<long>(chassis.DriveR.count()),
-      LF.installed(), LM.installed(), LB.installed(), RF.installed(), RM.installed(), RB.installed());
+      motor_port(LF), motor_port(LM), motor_port(LB), LF.installed(), LM.installed(), LB.installed(),
+      motor_port(RF), motor_port(RM), motor_port(RB), RF.installed(), RM.installed(), RB.installed());
   Brain.Screen.setFont(vex::fontType::mono20);
   // Stay quiet while a recording is sent over USB, so these lines cannot break up its lines.
   if (!recorder_sending() && state.motor_log_timer.time(vex::msec) >= 200) {
     state.motor_log_timer.reset();
     // Each motor reports signed RPM, milliamps, and degrees C; no drive commands are changed.
-    printf("DRV F=%ld T=%ld N=%ld/%ld L14=%ld,%ld,%ld L13=%ld,%ld,%ld L12=%ld,%ld,%ld R16=%ld,%ld,%ld R15=%ld,%ld,%ld R11=%ld,%ld,%ld\n",
+    printf("DRV F=%ld T=%ld N=%ld/%ld L%d=%ld,%ld,%ld L%d=%ld,%ld,%ld L%d=%ld,%ld,%ld R%d=%ld,%ld,%ld R%d=%ld,%ld,%ld R%d=%ld,%ld,%ld\n",
         static_cast<long>(Controller.Axis3.value()), static_cast<long>(Controller.Axis1.value()),
         static_cast<long>(chassis.DriveL.count()), static_cast<long>(chassis.DriveR.count()),
-        lround(LF.velocity(vex::rpm)), lround(LF.current(vex::amp) * 1000), lround(LF.temperature(vex::celsius)),
-        lround(LM.velocity(vex::rpm)), lround(LM.current(vex::amp) * 1000), lround(LM.temperature(vex::celsius)),
-        lround(LB.velocity(vex::rpm)), lround(LB.current(vex::amp) * 1000), lround(LB.temperature(vex::celsius)),
-        lround(RF.velocity(vex::rpm)), lround(RF.current(vex::amp) * 1000), lround(RF.temperature(vex::celsius)),
-        lround(RM.velocity(vex::rpm)), lround(RM.current(vex::amp) * 1000), lround(RM.temperature(vex::celsius)),
-        lround(RB.velocity(vex::rpm)), lround(RB.current(vex::amp) * 1000), lround(RB.temperature(vex::celsius)));
+        motor_port(LF), lround(LF.velocity(vex::rpm)), lround(LF.current(vex::amp) * 1000), lround(LF.temperature(vex::celsius)),
+        motor_port(LM), lround(LM.velocity(vex::rpm)), lround(LM.current(vex::amp) * 1000), lround(LM.temperature(vex::celsius)),
+        motor_port(LB), lround(LB.velocity(vex::rpm)), lround(LB.current(vex::amp) * 1000), lround(LB.temperature(vex::celsius)),
+        motor_port(RF), lround(RF.velocity(vex::rpm)), lround(RF.current(vex::amp) * 1000), lround(RF.temperature(vex::celsius)),
+        motor_port(RM), lround(RM.velocity(vex::rpm)), lround(RM.current(vex::amp) * 1000), lround(RM.temperature(vex::celsius)),
+        motor_port(RB), lround(RB.velocity(vex::rpm)), lround(RB.current(vex::amp) * 1000), lround(RB.temperature(vex::celsius)));
     fflush(stdout);
   }
   brain_ui::button(brain_ui::previous, "< Prev");

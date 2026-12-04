@@ -4,9 +4,7 @@
 
 /**
  * Drive constructor for the chassis.
- * Even though there's only one constructor, there can be
- * huge differences in implementation depending on the drive style
- * selected.
+ * Only devices used by the selected drive style are constructed.
  * 
  * @param drive_setup The style of drive, such as TANK_TWO_ROTATION.
  * @param DriveL Left motor group.
@@ -46,12 +44,20 @@ int SidewaysTracker_port, float SidewaysTracker_diameter, float SidewaysTracker_
   DriveL(DriveL),
   DriveR(DriveR),
   Gyro(inertial(gyro_port)),
-  DriveLF(abs(DriveLF_port), is_reversed(DriveLF_port)),
-  DriveRF(abs(DriveRF_port), is_reversed(DriveRF_port)),
-  DriveLB(abs(DriveLB_port), is_reversed(DriveLB_port)),
-  DriveRB(abs(DriveRB_port), is_reversed(DriveRB_port)),
-  R_ForwardTracker(ForwardTracker_port),
-  R_SidewaysTracker(SidewaysTracker_port),
+  DriveLF((drive_setup == HOLONOMIC_TWO_ENCODER || drive_setup == HOLONOMIC_TWO_ROTATION)
+      ? new motor(abs(DriveLF_port), is_reversed(DriveLF_port)) : nullptr),
+  DriveRF((drive_setup == HOLONOMIC_TWO_ENCODER || drive_setup == HOLONOMIC_TWO_ROTATION)
+      ? new motor(abs(DriveRF_port), is_reversed(DriveRF_port)) : nullptr),
+  DriveLB((drive_setup == HOLONOMIC_TWO_ENCODER || drive_setup == HOLONOMIC_TWO_ROTATION)
+      ? new motor(abs(DriveLB_port), is_reversed(DriveLB_port)) : nullptr),
+  DriveRB((drive_setup == HOLONOMIC_TWO_ENCODER || drive_setup == HOLONOMIC_TWO_ROTATION)
+      ? new motor(abs(DriveRB_port), is_reversed(DriveRB_port)) : nullptr),
+  R_ForwardTracker((drive_setup == TANK_ONE_FORWARD_ROTATION ||
+      drive_setup == TANK_TWO_ROTATION || drive_setup == HOLONOMIC_TWO_ROTATION)
+      ? new rotation(ForwardTracker_port) : nullptr),
+  R_SidewaysTracker((drive_setup == TANK_ONE_SIDEWAYS_ROTATION ||
+      drive_setup == TANK_TWO_ROTATION || drive_setup == HOLONOMIC_TWO_ROTATION)
+      ? new rotation(SidewaysTracker_port) : nullptr),
   // Construct only the configured three-wire encoders. Even an unused encoder
   // configures its port pair and can overwrite a pneumatic digital output.
   E_ForwardTracker((drive_setup == TANK_ONE_FORWARD_ENCODER ||
@@ -63,6 +69,15 @@ int SidewaysTracker_port, float SidewaysTracker_diameter, float SidewaysTracker_
 {
   odom = make_odometry();
 }
+
+Drive::Drive(motor_group DriveL, motor_group DriveR, int gyro_port,
+float wheel_diameter, float wheel_ratio, float gyro_scale,
+int SidewaysTracker_port, float SidewaysTracker_diameter, float SidewaysTracker_center_distance) :
+  Drive(TANK_ONE_SIDEWAYS_ROTATION, DriveL, DriveR, gyro_port,
+        wheel_diameter, wheel_ratio, gyro_scale,
+        0, 0, 0, 0, 0, 0, 0, // Unused arguments never construct devices in this setup.
+        SidewaysTracker_port, SidewaysTracker_diameter, SidewaysTracker_center_distance)
+{}
 
 // Give each odometry session the same wheel geometry as the chassis.
 Odom Drive::make_odometry() const {
@@ -343,7 +358,7 @@ void Drive::drive_distance(float distance, float heading, float drive_max_voltag
       drive_setup == TANK_TWO_ROTATION || drive_setup == HOLONOMIC_TWO_ROTATION;
   const bool use_tracker = forward_rotation && std::isfinite(ForwardTracker_diameter) &&
       ForwardTracker_diameter != 0 && std::isfinite(ForwardTracker_center_distance) &&
-      Gyro.installed() && !Gyro.isCalibrating() && R_ForwardTracker.installed();
+      Gyro.installed() && !Gyro.isCalibrating() && forward_tracker_installed();
   const float start_encoder = (get_left_position_in() + get_right_position_in()) / 2.0;
   const float start_tracker = use_tracker ? get_ForwardTracker_position() : 0;
   DriveDistanceFeedback feedback(start_encoder, start_tracker, start_heading,
@@ -353,7 +368,7 @@ void Drive::drive_distance(float distance, float heading, float drive_max_voltag
     const float average_position = (get_left_position_in() + get_right_position_in()) / 2.0;
     const float current_heading = get_absolute_heading();
     const bool tracker_ready = feedback.using_tracker() && Gyro.installed() &&
-        !Gyro.isCalibrating() && R_ForwardTracker.installed();
+        !Gyro.isCalibrating() && forward_tracker_installed();
     const float tracker_position = tracker_ready ? get_ForwardTracker_position() : 0;
     const float travelled = feedback.update(average_position, tracker_position,
                                             current_heading, tracker_ready);
@@ -427,7 +442,7 @@ float Drive::get_ForwardTracker_position(){
   if (drive_setup==TANK_ONE_FORWARD_ENCODER || drive_setup == TANK_TWO_ENCODER || drive_setup == HOLONOMIC_TWO_ENCODER){
     return E_ForwardTracker ? E_ForwardTracker->position(deg)*ForwardTracker_in_to_deg_ratio : 0;
   }else{
-    return(R_ForwardTracker.position(deg)*ForwardTracker_in_to_deg_ratio);
+    return R_ForwardTracker ? R_ForwardTracker->position(deg)*ForwardTracker_in_to_deg_ratio : 0;
   }
 }
 
@@ -443,10 +458,11 @@ float Drive::get_SidewaysTracker_position(){
   }else if (drive_setup == TANK_TWO_ENCODER || drive_setup == HOLONOMIC_TWO_ENCODER || drive_setup == TANK_ONE_SIDEWAYS_ENCODER){
     return E_SidewaysTracker ? E_SidewaysTracker->position(deg)*SidewaysTracker_in_to_deg_ratio : 0;
   }else{
-    if (drive_setup == TANK_ONE_SIDEWAYS_ROTATION && !R_SidewaysTracker.installed()){
+    if (drive_setup == TANK_ONE_SIDEWAYS_ROTATION &&
+        (!R_SidewaysTracker || !R_SidewaysTracker->installed())){
       return std::numeric_limits<float>::quiet_NaN();
     }
-    return(R_SidewaysTracker.position(deg)*SidewaysTracker_in_to_deg_ratio);
+    return R_SidewaysTracker ? R_SidewaysTracker->position(deg)*SidewaysTracker_in_to_deg_ratio : 0;
   }
 }
 
@@ -725,6 +741,7 @@ void Drive::holonomic_drive_to_pose(float X_position, float Y_position, float an
 }
 
 void Drive::holonomic_drive_to_pose(float X_position, float Y_position, float angle, float drive_max_voltage, float heading_max_voltage, float drive_settle_error, float drive_settle_time, float drive_timeout, float drive_kp, float drive_ki, float drive_kd, float drive_starti, float heading_kp, float heading_ki, float heading_kd, float heading_starti){
+  if (!DriveLF || !DriveRF || !DriveLB || !DriveRB) return;
   PID drivePID(hypot(X_position-get_X_position(),Y_position-get_Y_position()), drive_kp, drive_ki, drive_kd, drive_starti, drive_settle_error, drive_settle_time, drive_timeout);
   PID turnPID(angle-get_absolute_heading(), heading_kp, heading_ki, heading_kd, heading_starti, turn_settle_error, turn_settle_time, turn_timeout);
   while( !(drivePID.is_settled() && turnPID.is_settled()) ){
@@ -739,10 +756,10 @@ void Drive::holonomic_drive_to_pose(float X_position, float Y_position, float an
 
     float heading_error = atan2(Y_position-get_Y_position(), X_position-get_X_position());
 
-    DriveLF.spin(fwd, drive_output*cos(to_rad(get_absolute_heading()) + heading_error - M_PI/4) + turn_output, volt);
-    DriveLB.spin(fwd, drive_output*cos(-to_rad(get_absolute_heading()) - heading_error + 3*M_PI/4) + turn_output, volt);
-    DriveRB.spin(fwd, drive_output*cos(to_rad(get_absolute_heading()) + heading_error - M_PI/4) - turn_output, volt);
-    DriveRF.spin(fwd, drive_output*cos(-to_rad(get_absolute_heading()) - heading_error + 3*M_PI/4) - turn_output, volt);
+    DriveLF->spin(fwd, drive_output*cos(to_rad(get_absolute_heading()) + heading_error - M_PI/4) + turn_output, volt);
+    DriveLB->spin(fwd, drive_output*cos(-to_rad(get_absolute_heading()) - heading_error + 3*M_PI/4) + turn_output, volt);
+    DriveRB->spin(fwd, drive_output*cos(to_rad(get_absolute_heading()) + heading_error - M_PI/4) - turn_output, volt);
+    DriveRF->spin(fwd, drive_output*cos(-to_rad(get_absolute_heading()) - heading_error + 3*M_PI/4) - turn_output, volt);
     task::sleep(10);
   }
 }
@@ -771,13 +788,14 @@ void Drive::control_arcade(float throttle_curve, float turn_curve){
  */
 
 void Drive::control_holonomic(){
+  if (!DriveLF || !DriveRF || !DriveLB || !DriveRB) return;
   float throttle = deadband(controller(primary).Axis3.value(), 5);
   float turn = deadband(controller(primary).Axis1.value(), 5);
   float strafe = deadband(controller(primary).Axis4.value(), 5);
-  DriveLF.spin(fwd, to_volt(throttle+turn+strafe), volt);
-  DriveRF.spin(fwd, to_volt(throttle-turn-strafe), volt);
-  DriveLB.spin(fwd, to_volt(throttle+turn-strafe), volt);
-  DriveRB.spin(fwd, to_volt(throttle-turn+strafe), volt);
+  DriveLF->spin(fwd, to_volt(throttle+turn+strafe), volt);
+  DriveRF->spin(fwd, to_volt(throttle-turn-strafe), volt);
+  DriveLB->spin(fwd, to_volt(throttle+turn-strafe), volt);
+  DriveRB->spin(fwd, to_volt(throttle-turn+strafe), volt);
 }
 
 /**

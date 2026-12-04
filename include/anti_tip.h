@@ -18,9 +18,9 @@
 // a few degrees over but falling fast (e.g. right after a hard stop) is caught
 // early, instead of waiting until it has already passed enter_deg.
 namespace anti_tip {
-constexpr float enter_deg = 10.0f;    // Take over once the (predicted) tilt passes this.
+constexpr float enter_deg = 12.0f;    // Take over once the (predicted) tilt passes this.
 constexpr float exit_deg = 4.0f;      // Hand back once the predicted tilt is below this.
-// Early catch (lift raised only, never during a hard brake): real tilt needed
+// Early catch (lift raised or a recent fast stop, never during a hard brake): real tilt needed
 // before a fast rate alone can trigger, held for confirm_ticks loops in a row.
 // Normal rocking when starting/stopping stays below this.
 constexpr float min_tilt_deg = 5.0f;
@@ -39,7 +39,8 @@ constexpr double max_active_ms = 1200;
 constexpr float rearm_extra_deg = 5.0f;
 // After handing back, blend from the last correction to the driver's command
 // over this time. The correction fades out instead of hard-braking (which would
-// pitch the robot again), and a still-held full stick ramps in gradually.
+// pitch the robot again). Once level, stronger input in the correction's
+// direction takes over immediately; slowing and reversal still use the blend.
 constexpr double release_ramp_ms = 400;
 // A correction shorter than this barely moved the wheels, so its fade-out is
 // scaled down: a 10 ms blip must not become 400 ms of driving.
@@ -115,7 +116,7 @@ class AntiTip {
   void cancel_release() { released_ = false; }
 
   // early_ok: allow the early (rate-predicted) catch. Pass true only with the
-  // lift raised and no hard brake; otherwise only a real tilt past enter_deg
+  // lift raised or a recent fast stop, with no hard brake; otherwise a real tilt past enter_deg
   // triggers. Returns true while the assist owns the drive; forward_pct is
   // then the correction (positive = drive forward).
   bool update(float tilt_deg, float rate_dps, bool early_ok, double now_ms, float& forward_pct) {
@@ -168,8 +169,15 @@ class AntiTip {
   }
 
   // Blend from the last correction to the driver's command after a release.
-  float limit_after_release(float driver_pct, double now_ms) {
+  // Once level, accelerating in the correction's direction needs no braking
+  // blend. Neutral, slowing, and opposite-direction requests keep the fade.
+  float limit_after_release(float driver_pct, double now_ms, bool resume_acceleration = false) {
     if (!released_) return driver_pct;
+    if (resume_acceleration && driver_pct * last_correction_pct_ > 0 &&
+        std::fabs(driver_pct) >= std::fabs(last_correction_pct_)) {
+      released_ = false;
+      return driver_pct;
+    }
     const double elapsed = now_ms - released_ms_;
     if (elapsed >= anti_tip::release_ramp_ms || elapsed < 0) {
       released_ = false;

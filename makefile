@@ -18,13 +18,16 @@ OBJ = $(addprefix $(BUILD)/, $(addsuffix .o, $(basename $(SRC_C))) )
 SRC_H  = $(wildcard include/*.h include/*/*.h)
 
 # additional dependancies
-SRC_A  = makefile
+SRC_A  = makefile include/auton_menu_generated.h
 
 # project header file locations
 INC_F  = include
 
 # build targets
 all: $(BUILD)/$(PROJECT).bin
+
+include/auton_menu_generated.h: src/autons.cpp tools/generate_auton_menu.py tools/rec_to_auton.py
+	python3 -B tools/generate_auton_menu.py $< $@
 
 # include build rules
 include vex/mkrules.mk

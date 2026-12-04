@@ -23,6 +23,7 @@ struct Input {
   const char* recorder;
   float heading_deg; // Scale-corrected IMU rotation, NaN while unavailable.
   int camera_port;
+  float pose_x, pose_y; // Odom inches after Y zeroes the pose; NaN before.
 };
 
 // The close command lasts one driver tick. Keep its cause visible after
@@ -70,6 +71,7 @@ inline Screen render(const Input& in, const char* close_reason) {
     mode = vision_tuning::calibration_only ? "AIM CAL" : "AIM ON";
     if (std::strcmp(in.drive, "AIM HOT") == 0) detail = "Drive hot: steer";
     else if (std::strcmp(in.drive, "AIM LIMIT") == 0) detail = "Turn limit: steer";
+    else if (std::strcmp(in.drive, "AIM PREDICT") == 0) detail = "Predicting lift up";
     else if (in.aim.piece) {
       const int x = pin_aim::claw_target_x + in.aim.x_error;
       if (in.aim.center_y < 0) snprintf(values, sizeof(values), "%s X%d Y--", in.aim.piece, x);
@@ -110,6 +112,9 @@ inline Screen render(const Input& in, const char* close_reason) {
         pin_scale(out.rows[2], in.aim.x_error);
         return out;
       }
+    } else if (std::isfinite(in.pose_x) && std::isfinite(in.pose_y)) {
+      snprintf(values, sizeof(values), "X%+6.1f Y%+6.1f", in.pose_x, in.pose_y);
+      footer = values;
     } else {
       snprintf(values, sizeof(values), "%s x%ld P%+ld R%+ld", in.tip_enabled ? "ON" : "OFF",
                     in.tip_count, in.pitch, in.roll);

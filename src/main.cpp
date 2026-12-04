@@ -14,6 +14,9 @@ using namespace vex;
 competition Competition;
 
 std::atomic<int> current_auton_selection{0};
+// Driver control: press Y to set this spot to X 0, Y 0, heading 0. The controller then shows
+// the live X/Y (bottom row) and heading (top row) for measuring auton points.
+std::atomic<bool> pose_ready{false};
 bool imu_ready = false;
 bool anti_tip_armed = false; // Shown on the Brain menu.
 
@@ -135,7 +138,9 @@ struct ControllerFeedback {
       const controller_ui::Input input{drive_status, aim, armed, closed,
           lround(lift), lround(dr4b_temperature()), anti_tip_armed,
           tip.fired, lround(tip.pitch.value), lround(tip.roll.value), recorder_status(),
-          heading_ready ? chassis.get_unwrapped_heading() : NAN, PinCamera.index() - PORT1 + 1};
+          heading_ready ? chassis.get_unwrapped_heading() : NAN, PinCamera.index() - PORT1 + 1,
+          pose_ready.load() ? chassis.get_X_position() : NAN,
+          pose_ready.load() ? chassis.get_Y_position() : NAN};
       const auto screen = controller_ui::render(input, close_notice.at(now_ms));
       const bool has_target = armed && aim.piece;
       if (has_target != showing_target) next_row = 1; // Send new coordinates or loss before routine rows.
@@ -210,6 +215,7 @@ void autonomous() {
 void usercontrol() {
   camera_session.store(0);
   bool grab_was_pressed = Controller.ButtonX.pressing();
+  bool zero_was_pressed = Controller.ButtonY.pressing();
   timer driver_timer;
   DriveAssist drive_assist;
   DriveSync drive_sync;
@@ -238,6 +244,13 @@ void usercontrol() {
     const bool match_connected = Competition.isCompetitionSwitch() || Competition.isFieldControl();
     const bool can_send = !match_connected && recorder_can_send();
     const bool grab_pressed = Controller.ButtonX.pressing();
+    // Y: zero the position here (stand still when you press it). Used to measure auton points.
+    const bool zero_pressed = Controller.ButtonY.pressing();
+    if (zero_pressed && !zero_was_pressed && !match_connected && !counting_down) {
+      chassis.set_coordinates(0, 0, 0);
+      pose_ready = true;
+    }
+    zero_was_pressed = zero_pressed;
     const bool hard_brake = !counting_down && Controller.ButtonL2.pressing();
     const bool driver_enabled = Controller.installed() && !Competition.isAutonomous() &&
                                 (!match_connected || Competition.isEnabled());
@@ -427,8 +440,8 @@ static int camera_loop() {
 constexpr bool run_auton_on_start = true;
 // Which auton to test (0 = first in the list):
 // 0 Override R, 1 Override L, 2 Override R RED, 3 Override L RED,
-// 4 Blue Toggle+Pin, 5 Red Toggle+Pin
-constexpr int test_auton_index = 0;
+// 4 Blue Toggle+Pin, 5 Red Toggle+Pin, 6 Blue Path Test
+constexpr int test_auton_index = 7; // -1 = off. 6 = Blue Path Test, 7 = Blue Measured Test.
 
 static void run_test_auton() {
   if (!run_auton_on_start) return;
@@ -440,7 +453,7 @@ static void run_test_auton() {
   // Short countdown so you can step back from the robot.
   for (int s = 3; s > 0; --s) {
     Brain.Screen.clearScreen();
-    Brain.Screen.printAt(10, 30, "AUTON TEST: %s", auton_menu::names[test_auton_index]);
+    Brain.Screen.printAt(10, 30, true, "AUTON TEST: %s", auton_menu::names[test_auton_index]);
     Brain.Screen.printAt(10, 60, "Starting in %d... stand clear", s);
     Brain.Screen.render();
     wait(1, sec);

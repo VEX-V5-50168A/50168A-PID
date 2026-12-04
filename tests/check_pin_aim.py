@@ -37,14 +37,14 @@ struct aivision {
     bool exists;
   };
   std::vector<object> objects, model_objects, colors;
-  bool online = false, read_error = false;
+  bool online = false, read_error = false, color_read_error = false;
   int snapshots = 0, enables = 0;
   bool installed() { return online; }
   void modelDetection(bool on) { if (on) ++enables; }
   int takeSnapshot(int kind, int count) {
     objects = kind == ALL_AIOBJS ? model_objects : colors;
     if (kind == ALL_AIOBJS) ++snapshots;
-    if (read_error) return -1;
+    if (read_error || (kind == ALL_COLORS && color_read_error)) return -1;
     return std::min(count, static_cast<int>(objects.size()));
   }
 };
@@ -423,6 +423,84 @@ int main() {
   assert(!std::strcmp(aim().readout.piece, "C+P") && aim().readout.center_y == 100 && aim().lift_pct > 0);
   PinCamera.model_objects.push_back(cup(162, 138, 40, 80));
   capture(); assert(!std::strcmp(aim().readout.piece, "C+P?") && aim().lift_pct == 0 && !aim().close_claw);
+  // Upward image motion (Y decreasing) can briefly continue the lift through
+  // a valid visual dropout. Repeated driver reads never extend the deadline.
+  auto rising_target = [&] {
+    rearm(); PinCamera.colors.clear();
+    PinCamera.online = true; PinCamera.read_error = PinCamera.color_read_error = false;
+    for (int y : {135, 125, 115, 105}) {
+      PinCamera.model_objects = {pin(160, y, 20, 60)};
+      capture();
+    }
+  };
+  rising_target();
+  const uint32_t last_lift_seen = timer::now;
+  PinCamera.model_objects.clear(); capture();
+  const auto predicted = aim();
+  assert(predicted.lift_pct > 0 && predicted.lift_pct <= vision_tuning::lift_predict_max_pct);
+  assert(predicted.turn_pct == 0 && !predicted.close_claw && !std::strcmp(predicted.status, "AIM PREDICT"));
+  assert(predicted.readout.center_y < 105 && predicted.readout.center_y >= 105 - vision_tuning::lift_predict_max_px);
+  assert(pin_aim::steering(UpAction::none, session, 0, false).lift_pct == 0);
+  assert(pin_aim::steering(UpAction::aim, session, 15, false).lift_pct == 0);
+  assert(pin_aim::steering(UpAction::aim, session, 0, true).lift_pct == 0);
+  timer::now = last_lift_seen + vision_tuning::lift_predict_ms;
+  assert(aim().lift_pct == 0 && !aim().close_claw);
+  capture(); assert(aim().lift_pct == 0);
+
+  // Fresh observations replace prediction immediately, including downward
+  // lift commands; a new pickup session cannot reuse an old upward trend.
+  rising_target(); PinCamera.model_objects.clear(); capture();
+  PinCamera.model_objects = {pin(160, 200, 20, 60)}; capture();
+  assert(aim().lift_pct < 0 && !aim().close_claw);
+  rearm(); PinCamera.model_objects.clear(); capture(); assert(aim().lift_pct == 0);
+
+  // Still, downward, noisy, reversing, or too-short tracks must not predict.
+  for (const auto& rows : std::vector<std::vector<int>>{
+           {135, 135, 135, 135}, {105, 115, 125, 135},
+           {135, 134, 133, 132}, {135, 125, 115, 117}, {135, 125}}) {
+    rearm();
+    for (int y : rows) { PinCamera.model_objects = {pin(160, y, 20, 60)}; capture(); }
+    PinCamera.model_objects.clear(); capture();
+    assert(aim().lift_pct == 0 && !aim().close_claw);
+  }
+  for (int fault = 0; fault < 6; ++fault) {
+    rising_target();
+    if (fault == 0) PinCamera.online = false;
+    if (fault == 1) PinCamera.read_error = true;
+    if (fault == 2) PinCamera.model_objects = {pin(160, 95, 20, 60, 1)}; // Different Pin.
+    if (fault == 3) PinCamera.model_objects = {pin(160, 95, 20, 60, 0, 53)}; // Weak grip evidence.
+    if (fault == 4) { PinCamera.model_objects.clear(); PinCamera.color_read_error = true; }
+    if (fault == 5) PinCamera.model_objects = {pin(160, 82, 20, 70), cup(160, 140, 40, 80)};
+    capture();
+    PinCamera.online = true; PinCamera.read_error = PinCamera.color_read_error = false;
+    PinCamera.model_objects.clear(); capture();
+    assert(aim().lift_pct == 0 && !aim().close_claw);
+  }
+  // Fresh, anchored color rows take precedence over prediction. Their upward
+  // motion can extend the measured history, but downward motion clears it.
+  for (bool reverse_color : {false, true}) {
+    rearm();
+    for (int y : {135, 125, 115, 105}) {
+      PinCamera.model_objects = {pin(160, y, 20, 60)};
+      PinCamera.colors = {pin(160, y + 5, 12, 20, 1)};
+      capture();
+    }
+    PinCamera.model_objects.clear();
+    PinCamera.colors = {pin(160, 85, 12, 20, 1)}; capture();
+    PinCamera.colors = {pin(160, reverse_color ? 100 : 75, 12, 20, 1)}; capture();
+    assert(!std::strcmp(aim().readout.piece, "COLOR") && aim().lift_pct > 0);
+    PinCamera.colors.clear(); capture();
+    assert((aim().lift_pct > 0) == !reverse_color);
+    assert(aim().turn_pct == 0 && !aim().close_claw);
+  }
+  // Moving away from an otherwise close/aligned sighting invalidates blind
+  // lost-target closing; a predicted row is never evidence of a pickup.
+  rearm();
+  for (int y : {159, 155, 151, 147}) {
+    PinCamera.model_objects = {pin(160, y, 40, 100)}; capture();
+  }
+  PinCamera.model_objects.clear(); capture(); assert(aim().lift_pct > 0);
+  for (int i = 0; i < 9; ++i) { capture(); assert(!aim().close_claw); }
   // A disconnected, failed, or stalled stream cannot turn a prior lock into a close.
   for (int fault = 0; fault < 3; ++fault) {
     rearm(); PinCamera.model_objects = {far_pin};
@@ -479,8 +557,14 @@ int main() {
   PinCamera.model_objects[0].centerX = 160; capture();
   expect_aim("PIN", 0);
   const int idle_reads = PinCamera.snapshots;
+  const int enables = PinCamera.enables;
   for (int i = 0; i < 4; ++i) { timer::now += 50; pin_aim::poll_camera(0); }
   assert(PinCamera.snapshots == idle_reads);
+  rearm(); capture(); assert(PinCamera.enables == enables);
+  PinCamera.online = false; timer::now += 201; pin_aim::poll_camera(0);
+  PinCamera.online = true; timer::now += 201; pin_aim::poll_camera(0);
+  assert(PinCamera.enables == enables + 1 && PinCamera.snapshots == idle_reads + 1);
+  rearm(); capture(); assert(PinCamera.enables == enables + 1);
 
 }
 ''')
@@ -521,6 +605,25 @@ int main() {
     # The original camera recordings and edge cases use a centered camera.
     (tmp / "pin_aim.h").write_bytes((ROOT / "include/pin_aim.h").read_bytes())
     tuning = (ROOT / "include/vision_tuning.h").read_text()
-    (tmp / "vision_tuning.h").write_text(re.sub(r"(claw_x_offset_px = )-?\d+", r"\g<1>0", tuning))
+    centered_tuning = re.sub(r"(claw_x_offset_px = )-?\d+", r"\g<1>0", tuning)
+    (tmp / "vision_tuning.h").write_text(centered_tuning)
     run(tmp / "check.cpp", "check")
-print("Tap-to-arm, near/lost auto-grab, Pin heading, Cup indicators and camera recovery passed.")
+
+    # Calibration mode may display the same rising track, but cannot drive
+    # the lift or close the claw from either observations or predictions.
+    (tmp / "vision_tuning.h").write_text(centered_tuning.replace('calibration_only = false', 'calibration_only = true'))
+    calibration = tmp / "calibration.cpp"
+    calibration.write_text(fixture + r'''
+int main() {
+  PinCamera.online = true;
+  for (int y : {135, 125, 115, 105, -1, -1, -1}) {
+    PinCamera.model_objects = y < 0 ? std::vector<Object>{} : std::vector<Object>{pin(160, y, 20, 60)};
+    timer::now += 50;
+    pin_aim::poll_camera(1);
+    const auto out = pin_aim::steering(UpAction::aim, 1, 0, false);
+    assert(out.lift_pct == 0 && out.turn_pct == 0 && !out.close_claw);
+  }
+}
+''')
+    run(calibration, "calibration")
+print("Tap-to-arm, near/lost auto-grab, Pin heading, Cup indicators, bounded lift prediction and camera recovery passed.")

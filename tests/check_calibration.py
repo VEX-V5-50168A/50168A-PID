@@ -24,6 +24,7 @@ with tempfile.TemporaryDirectory(prefix="50168a-calibration-") as directory:
 int capture_motor_printf(const char* format, ...);
 #define printf capture_motor_printf
 namespace vex {
+enum port { PORT1 = 0 };
 enum rotationUnits { deg };
 enum timeUnits { msec };
 enum brakeType { coast, brake, hold };
@@ -94,6 +95,9 @@ struct sensor {
   double roll() { return 0; }
 };
 struct motor {
+  int smart_port;
+  motor(int port = 1) : smart_port(port) {}
+  int index() { return smart_port - 1; }
   int stops = 0;
   bool connected = true;
   double speed = 0;
@@ -112,6 +116,7 @@ struct Drive {
   vex::motor_group DriveL, DriveR;
   enum drive_setup drive_setup = ZERO_TRACKER_NO_ODOM;
   vex::sensor Gyro, R_ForwardTracker, R_SidewaysTracker;
+  bool forward_tracker_installed() { return R_ForwardTracker.installed(); }
   double left = 0, right = 0, tracker = 0, sideways = 0;
   int stops = 0, tracker_reads = 0;
   vex::brakeType last_stop = vex::brake;
@@ -162,7 +167,7 @@ double vex::now = 0;
 Drive chassis;
 vex::brain Brain;
 vex::controller Controller;
-vex::motor LF, LM, LB, RF, RM, RB;
+vex::motor LF(14), LM(13), LB(12), RF(16), RM(19), RB(11);
 int lift_holds = 0;
 void dr4b_hold() { ++lift_holds; }
 bool usb_send_running = false;
@@ -232,6 +237,7 @@ int main() {
   tick();
   assert(displays("Split Arcade") && displays("F/T: +10/  -7"));
   assert(displays("28/   46") && displays("L(14/13/12):101"));
+  assert(displays("R(16/19/11):111"));
   assert(motor_logs.empty());
   LM.connected = true; LM.speed = -40; LM.amps = 2.5; LM.heat = 50;
   vex::now = 200; tick();
@@ -239,6 +245,7 @@ int main() {
   assert(motor_logs.back().find("DRV F=10 T=-7") != std::string::npos);
   assert(motor_logs.back().find("N=3/3") != std::string::npos);
   assert(motor_logs.back().find("L13=-40,2500,50") != std::string::npos);
+  assert(motor_logs.back().find("R19=0,0,25") != std::string::npos);
   vex::now = 399; tick();
   assert(motor_logs.size() == 1); // Do not flood the controller's serial connection.
   vex::now = 400; tick();

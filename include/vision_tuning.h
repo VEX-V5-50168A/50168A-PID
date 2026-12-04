@@ -25,6 +25,10 @@ constexpr int cup_rim_target_y = 170;
 constexpr float pin_grip_fraction = 0.50f; // From top (0) to bottom (1) of the Pin box.
 constexpr unsigned lift_color_bridge_ms = 220; // Max time since a confirmed AI grip row.
 constexpr int color_vertical_step_px = 65; // Maximum vertical motion between matching patches.
+constexpr unsigned lift_predict_ms = 180; // Upward continuation after the last observed grip row.
+constexpr int lift_predict_min_step_px = 2; // Two consecutive upward steps (three confirmed rows).
+constexpr int lift_predict_max_px = 30;      // Maximum extrapolation beyond the last observed row.
+constexpr float lift_predict_max_pct = 20;  // Upward-only speed while the target is missing.
 constexpr int lift_deadband_px = 5;
 constexpr float lift_min_pct = 16;
 constexpr float lift_max_pct = 35;
@@ -48,5 +52,8 @@ constexpr int deadband_px = 8;
 static_assert(pin_target_y >= 0 && pin_target_y <= 240 && cup_rim_target_y >= 0 && cup_rim_target_y <= 240, "Y outside image");
 static_assert(pin_grip_fraction >= 0 && pin_grip_fraction <= 1 && lift_deadband_px >= 0, "Invalid grip settings");
 static_assert(lift_min_pct > 0 && lift_min_pct <= lift_max_pct && lift_max_pct <= 100 && lift_gain >= 0, "Invalid lift speeds");
+static_assert(lift_predict_ms > 0 && lift_predict_ms <= track_hold_ms && lift_predict_min_step_px > 0 &&
+              lift_predict_max_px > 0 && lift_predict_max_pct > 0 && lift_predict_max_pct <= lift_max_pct,
+              "Invalid lift prediction limits");
 static_assert((lift_sign == 1 || lift_sign == -1) && (turn_sign == 1 || turn_sign == -1), "Use +1 or -1 for direction");
 }

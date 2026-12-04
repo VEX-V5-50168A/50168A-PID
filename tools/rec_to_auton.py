@@ -392,29 +392,39 @@ def convert(rows, name, tolerance, source):
     return "\n".join(out) + "\n"
 
 
-def install(generated, name, path):
-    """Replace one existing function, preserving the rest of the source file."""
-    path = path.resolve()
-    original = path.read_bytes()
-    source = original.decode("utf-8")
+def mask_cpp(source):
     # Ignore braces and function signatures inside comments, strings and character literals.
     literals = re.compile(
         r'//[^\r\n]*|/\*.*?\*/|R"([^ ()\\\t\r\n]{0,16})\(.*?\)\1"|'
         r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', re.DOTALL)
-    masked = literals.sub(lambda match: re.sub(r"[^\r\n]", " ", match.group()), source)
+    return literals.sub(lambda match: re.sub(r"[^\r\n]", " ", match.group()), source)
+
+
+def install(generated, name, path, allow_new=False):
+    """Replace one existing function, preserving the rest of the source file."""
+    path = path.resolve()
+    original = path.read_bytes()
+    source = original.decode("utf-8")
+    masked = mask_cpp(source)
     definitions = list(re.finditer(
         rf"(?m)^[ \t]*void\s+{re.escape(name)}\s*\(\s*(?:void\s*)?\)\s*\{{", masked))
-    if len(definitions) != 1:
-        raise ValueError(f"{path}: expected exactly one definition of void {name}(), found {len(definitions)}")
-    definition = definitions[0]
-    depth = 1
-    for brace in re.finditer(r"[{}]", masked[definition.end():]):
-        depth += 1 if brace.group() == "{" else -1
-        if depth == 0:
-            end = definition.end() + brace.end()
-            break
+    if (not definitions and allow_new and re.fullmatch(r"[A-Za-z_]\w*_auton", name)
+            and not re.search(rf"\b{re.escape(name)}\b", masked)):
+        source += "\r\n" if "\r\n" in source else "\n"
+        start = end = len(source)
     else:
-        raise ValueError(f"{path}: closing brace missing for {name}()")
+        if len(definitions) != 1:
+            raise ValueError(f"{path}: expected exactly one definition of void {name}(), found {len(definitions)}")
+        definition = definitions[0]
+        start = definition.start()
+        depth = 1
+        for brace in re.finditer(r"[{}]", masked[definition.end():]):
+            depth += 1 if brace.group() == "{" else -1
+            if depth == 0:
+                end = definition.end() + brace.end()
+                break
+        else:
+            raise ValueError(f"{path}: closing brace missing for {name}()")
 
     signature = f"void {name}() {{\n"
     preamble, body = generated.split(signature, 1)
@@ -422,7 +432,7 @@ def install(generated, name, path):
     replacement = signature + "".join(f"  {line}\n" for line in preamble.splitlines()) + body.rstrip("\n")
     if "\r\n" in source:
         replacement = replacement.replace("\n", "\r\n")
-    updated = (source[:definition.start()] + replacement + source[end:]).encode("utf-8")
+    updated = (source[:start] + replacement + source[end:]).encode("utf-8")
     if updated == original:
         return
 
@@ -445,7 +455,7 @@ def install(generated, name, path):
 def main():
     parser = argparse.ArgumentParser(description="Turn a recorded driver run into auton code.")
     parser.add_argument("csv", type=Path, help="rec_NNN.csv copied from the Brain's SD card")
-    parser.add_argument("--name", default="override_auton", help="name of the generated function")
+    parser.add_argument("--name", help="name of the generated function")
     parser.add_argument("--tolerance", type=float, default=1.5,
                         help="how far (inches) the simplified path may stray from the driven one; "
                              "smaller keeps more points (default 1.5)")
@@ -453,10 +463,11 @@ def main():
                         help="write the generated function into the project (default: src/autons.cpp)")
     args = parser.parse_args()
     try:
-        generated = convert(load(args.csv), args.name, args.tolerance, args.csv.name)
+        name = args.name or "override_auton"
+        generated = convert(load(args.csv), name, args.tolerance, args.csv.name)
         if args.install:
-            install(generated, args.name, args.install)
-            print(f"Installed {args.name}() from {args.csv.resolve()} into {args.install.resolve()}.")
+            install(generated, name, args.install, allow_new=args.name is not None)
+            print(f"Installed {name}() from {args.csv.resolve()} into {args.install.resolve()}.")
             print("Rebuild and download the robot program to use the updated route.")
         else:
             sys.stdout.write(generated)

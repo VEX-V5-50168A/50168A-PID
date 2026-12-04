@@ -22,7 +22,7 @@ constexpr int loss_close_span_px = 90;
 enum class Kind : uint8_t { wait, no_cam, read_error, no_pin, relock, single, pair, uncertain, color };
 enum class Pickup : uint8_t { none, near, lost };
 struct Frame {
-  uint32_t session, read_ms;
+  uint32_t session, read_ms, captured_ms, lift_seen_ms;
   int16_t center_x;
   int16_t center_y;
   Kind kind : 4;
@@ -126,6 +126,37 @@ float lift_command(int error) {
   return (error > 0 ? speed : -speed) * lift_sign;
 }
 
+// Only measured grip rows build this history. Two consecutive upward steps
+// reject stationary detections and single-frame noise; predictions never feed it.
+struct LiftTrend {
+  int y = -1, up_steps = 0;
+  uint32_t seen = 0;
+  float up_px_per_ms = 0;
+
+  void observe(int row, uint32_t now) {
+    const uint32_t elapsed = now - seen;
+    const int rise = y - row;
+    if (y >= 0 && elapsed > 0 && elapsed <= max_age_ms &&
+        rise >= lift_predict_min_step_px && rise <= color_vertical_step_px) {
+      const float rate = static_cast<float>(rise) / elapsed;
+      up_px_per_ms = up_steps ? std::min(up_px_per_ms, rate) : rate;
+      up_steps = std::min(2, up_steps + 1);
+    } else {
+      up_steps = 0;
+      up_px_per_ms = 0;
+    }
+    y = row;
+    seen = now;
+  }
+
+  int predicted_row(uint32_t now) const {
+    const uint32_t age = now - seen;
+    if (up_steps < 2 || age == 0 || age >= lift_predict_ms) return -1;
+    const float rise = std::min(static_cast<float>(lift_predict_max_px), up_px_per_ms * age);
+    return std::max(0, y - static_cast<int>(std::lround(rise)));
+  }
+};
+
 // Infer the visible rim on the side of the Cup facing the Pin.
 enum class Relation { separate, unclear, joined };
 Relation cup_relation(const aivision::object& pin, const aivision::object& cup, int* rim_y = nullptr) {
@@ -214,35 +245,49 @@ void poll_camera(uint32_t session) {
     int y = -1;
     int pin_y = -1, half_width = 0, half_height = 0;
     ColorTrack color;
+    LiftTrend lift_trend;
     Kind grip_kind = Kind::wait;
   };
   static Track track;
   static uint32_t last_session = 0;
-  static bool model_enabled = false;
+  static bool configured = false;
+  static uint32_t last_idle_probe = 0;
+  static bool probed_idle = false;
   static uint32_t last_read_ms = 0;
   const bool new_session = session != last_session;
   if (new_session) {
     track = {};
-    model_enabled = false;
     last_session = session;
   }
-  if (!session) return;
   const uint32_t now = timer::system();
+  // Warm up the camera before Up. Never publish detections from idle time.
+  if (!session && probed_idle && now - last_idle_probe < 200) return;
   const uint32_t elapsed = now - last_read_ms;
-  if (!new_session && elapsed < poll_ms) return;
+  if (session && !new_session && elapsed < poll_ms) return;
+  const bool installed = PinCamera.installed();
+  if (!installed) configured = false;
+  else if (!configured) {
+    PinCamera.modelDetection(true);
+    if (color_assist) {
+      PinCamera.colorDetection(true);
+      for (const auto& c : pin_colors)
+        PinCamera.set(aivision::colordesc(c.id, c.red, c.green, c.blue, c.hue_range, c.saturation_range));
+    }
+    configured = true;
+  }
+  if (!session) {
+    probed_idle = true;
+    last_idle_probe = now;
+    return;
+  }
   last_read_ms = now;
   if (elapsed > max_age_ms || (track.id >= 0 && !track.locked && now - track.last_seen > track_hold_ms)) track = {};
 
-  Frame frame{session, now, 0, 0, Kind::no_cam, Pickup::none, false, false, false, 0, 0};
-  if (PinCamera.installed()) {
-    if (!model_enabled) {
-      PinCamera.modelDetection(true);
-      if (color_assist) {
-        PinCamera.colorDetection(true);
-        for (const auto& c : pin_colors)
-          PinCamera.set(aivision::colordesc(c.id, c.red, c.green, c.blue, c.hue_range, c.saturation_range));
-      }
-    }
+  Frame frame{};
+  frame.session = session;
+  frame.read_ms = frame.captured_ms = now;
+  frame.kind = Kind::no_cam;
+  if (installed) {
     const int found = PinCamera.takeSnapshot(aivision::ALL_AIOBJS, max_objects);
     const int count = std::min(found, max_objects);
     // During a brief dropout, a different Pin crossing the midline must not steal the lock.
@@ -262,7 +307,8 @@ void poll_camera(uint32_t session) {
           else { frame.kind = Kind::no_pin; track = {}; }
         }
       }
-      // A brief valid miss keeps the last readout on screen, never its motor command.
+      // Keep the last readout through a brief valid miss. A bounded upward
+      // prediction may be added below only when both visual sources miss.
       if (track.visible_kind != Kind::wait && now - track.last_seen <= track_hold_ms) {
         frame.held = true;
         frame.kind = track.visible_kind;
@@ -287,8 +333,14 @@ void poll_camera(uint32_t session) {
       const bool aligned = height_aligned && std::abs(frame.center_x - claw_target_x) <= deadband_px;
       const bool confirmed_grip = same_pin && track.grip_kind == kind;
       confirmed_row = confirmed_grip && valid_grip;
-      if (confirmed_row) frame.lift_pct = lift_command(height_error);
-      else track.color.grip_valid = false;
+      if (confirmed_row) {
+        frame.lift_pct = lift_command(height_error);
+        if (track.missing) track.lift_trend = {}; // Do not measure motion across a dropout.
+        track.lift_trend.observe(grip_y, now);
+      } else {
+        track.color.grip_valid = false;
+        track.lift_trend = {};
+      }
       const bool near = aligned && span >= close_pin_span_px;
       if (!calibration_only && confirmed_grip && track.near && near) frame.pickup = Pickup::near;
       track.grip_kind = kind;
@@ -316,6 +368,7 @@ void poll_camera(uint32_t session) {
       if (now - color.seen > max_age_ms) color = {};
       const bool has_anchor = track.id >= 0;
       const int colors = PinCamera.takeSnapshot(aivision::ALL_COLORS, max_objects);
+      if (colors < 0) track.lift_trend = {}; // A failed source is not a valid visual dropout.
       // The lift moves the camera. During a model miss, follow the same
       // fresh patch from its last position instead of the stationary old box.
       const bool following_patch = index < 0 && color.id && color.model_x >= 0;
@@ -346,14 +399,27 @@ void poll_camera(uint32_t session) {
             frame.center_y = estimated_y;
             const int target = track.grip_kind == Kind::pair ? cup_rim_target_y : pin_target_y;
             frame.lift_pct = lift_command(target - estimated_y);
+            track.lift_trend.observe(estimated_y, now);
             if (frame.lift_pct != 0 || std::abs(frame.center_x - claw_target_x) > deadband_px)
               track.loss_close_allowed = false;
-          }
+          } else track.lift_trend = {};
           frame.provisional = true;
           frame.held = false;
           frame.read_ms = now;
         }
       } else if (index >= 0) color.grip_valid = false;
+    }
+    if (!calibration_only && found >= 0 && index < 0 && frame.held && frame.pickup == Pickup::none) {
+      const int predicted_y = track.lift_trend.predicted_row(now);
+      if (predicted_y >= 0) {
+        const int target = track.grip_kind == Kind::pair ? cup_rim_target_y : pin_target_y;
+        frame.lift_pct = std::max(0.0f, std::min(lift_predict_max_pct, lift_command(target - predicted_y)));
+        if (frame.lift_pct > 0) {
+          frame.center_y = predicted_y;
+          frame.lift_seen_ms = track.lift_trend.seen;
+          track.loss_close_allowed = false; // Predicted alignment cannot justify closing the claw.
+        }
+      }
     }
     if (index >= 0 || frame.kind == Kind::color) {
       if (!frame.held) {
@@ -397,8 +463,10 @@ void poll_camera(uint32_t session) {
   } else track.braking = false;
   track.last_turn_pct = frame.turn_pct;
   track.last_turn_error = error;
-  model_enabled = frame.kind != Kind::no_cam && frame.kind != Kind::read_error;
-  if (!model_enabled) track = {};
+  if (frame.kind == Kind::no_cam || frame.kind == Kind::read_error) {
+    configured = false;
+    track = {};
+  }
   frame_mutex.lock();
   latest = frame;
   frame_mutex.unlock();
@@ -426,7 +494,12 @@ Steering steering(UpAction action, uint32_t session, float manual_turn_pct, bool
   if (frame.kind == Kind::pair) piece = "C+P";
   if (frame.kind == Kind::uncertain) piece = "C+P?";
   const AimReadout readout{piece, error, frame.center_y};
-  if (calibration_only || frame.held || frame.pause_reversal) return {0, "AIM HOLD", readout, 0, false};
+  if (calibration_only || frame.pause_reversal) return {0, "AIM HOLD", readout, 0, false};
+  if (frame.held) {
+    const bool predict = frame.lift_pct > 0 && now - frame.lift_seen_ms < lift_predict_ms &&
+        now - frame.captured_ms <= max_age_ms;
+    return {0, predict ? "AIM PREDICT" : "AIM HOLD", readout, predict ? frame.lift_pct : 0, false};
+  }
   if (std::abs(error) <= deadband_px) return {0, "AIM CENTER", readout, frame.lift_pct, false};
   const float turn = frame.turn_pct;
   if (!turn) return {0, "AIM HOLD", readout, frame.lift_pct, false};

@@ -32,12 +32,13 @@ public:
   motor_group DriveL;
   motor_group DriveR;
   inertial Gyro;
-  motor DriveLF;
-  motor DriveRF;
-  motor DriveLB;
-  motor DriveRB;
-  rotation R_ForwardTracker;
-  rotation R_SidewaysTracker;
+  // Create devices only when the selected chassis setup uses them.
+  std::unique_ptr<motor> DriveLF;
+  std::unique_ptr<motor> DriveRF;
+  std::unique_ptr<motor> DriveLB;
+  std::unique_ptr<motor> DriveRB;
+  std::unique_ptr<rotation> R_ForwardTracker;
+  std::unique_ptr<rotation> R_SidewaysTracker;
   // Unused encoders must not configure any three-wire ports used by pneumatics.
   std::unique_ptr<encoder> E_ForwardTracker;
   std::unique_ptr<encoder> E_SidewaysTracker;
@@ -83,6 +84,15 @@ public:
   float boomerang_setback;
 
   Drive(enum::drive_setup drive_setup, motor_group DriveL, motor_group DriveR, int gyro_port, float wheel_diameter, float wheel_ratio, float gyro_scale, int DriveLF_port, int DriveRF_port, int DriveLB_port, int DriveRB_port, int ForwardTracker_port, float ForwardTracker_diameter, float ForwardTracker_center_distance, int SidewaysTracker_port, float SidewaysTracker_diameter, float SidewaysTracker_center_distance);
+
+  // Tank chassis with one sideways Rotation Sensor; no placeholder device ports.
+  Drive(motor_group DriveL, motor_group DriveR, int gyro_port,
+        float wheel_diameter, float wheel_ratio, float gyro_scale,
+        int SidewaysTracker_port, float SidewaysTracker_diameter, float SidewaysTracker_center_distance);
+
+  bool forward_tracker_installed() {
+    return R_ForwardTracker && R_ForwardTracker->installed();
+  }
 
   void drive_with_voltage(float leftVoltage, float rightVoltage);
 
