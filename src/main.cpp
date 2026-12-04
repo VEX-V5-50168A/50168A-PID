@@ -206,6 +206,7 @@ void autonomous() {
   }
   default_constants();
   chassis.set_coordinates(0, 0, 0);
+  pose_ready = true; // Keep showing X/Y/H on the controller after auton, from the same start (0, 0).
 
   auton_menu::run(current_auton_selection.load());
 
